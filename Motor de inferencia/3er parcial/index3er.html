@@ -1,0 +1,1453 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motor de inferencia con voz</title>
+<meta name="claude:search" content="Motor de inferencia de un sistema experto que entiende reglas escritas o dictadas en español. Hace encadenamiento hacia adelante mostrando el orden en que se dispara cada regla, encadenamiento hacia atrás desde una meta con su árbol de submetas, y árbol semántico. Se puede dictar por micrófono y escuchar las respuestas en voz. Aspecto de lámina de libro de lógica, con tinta azul y roja.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=STIX+Two+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning tool, exact as a textbook
+   IDEA a printed plate from a logic textbook, now with an expert system's reasoning trace
+   PICTURE the reasoning itself: firing order, goal tree and semantic tree, large
+   COLOUR white paper, ink #10131a, prussian #0b4f8a for proven/open, carmine #c1121f for closed/contradiction
+   TYPE Literata for text, STIX Two Text for formulas
+   LAYOUT laptop: input, voice and formalization left, reasoning tabs right; phone: title, reasoning, input */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaef);--mute:light-dark(#596070,#9ba2b1);--rule:light-dark(#e2e4e9,#272c36);--edge:light-dark(#8f96a3,#5f6775);--car:light-dark(#c1121f,#ff6b72);--pru:light-dark(#0b4f8a,#7cb9f2);--head:light-dark(#0b4f8a,#0c2a47);--hi:light-dark(#ffe27a,#6b5714);--card:light-dark(#ffffff,#141820)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Literata,Georgia,"Times New Roman",serif;overflow-x:clip}
+.fx{font-family:"STIX Two Text","Cambria Math","Times New Roman",serif}
+.band{padding-block:clamp(24px,3.5vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:600;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0}
+h2{font-size:24px}h3{font-size:18px}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible,#tbox:focus-visible{outline:3px solid var(--pru);outline-offset:2px}
+.scroll{overflow-x:auto}
+.muted{color:var(--mute)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--head);color:#fff}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:end}
+header h1{font-size:clamp(32px,4.4vw,48px)}
+header .lead{margin-top:10px;max-width:62ch;color:#dfe9f5;font-size:17px}
+.conns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;list-style:none;margin:0;padding:0}
+.conns li{display:flex;align-items:baseline;gap:8px;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:15px;white-space:nowrap}
+.conns b{font-family:"STIX Two Text",serif;font-size:19px;font-weight:600;line-height:1}
+@media(max-width:760px){header .wrap{grid-template-columns:minmax(0,1fr)}.conns{justify-content:flex-start}}
+</style>
+<header class="band">
+  <div class="wrap">
+    <div>
+      <h1>Motor de inferencia</h1>
+      <p class="lead">Escribe o dicta tu base de conocimiento en español. El motor deduce todo lo posible hacia adelante, demuestra metas hacia atrás, construye el árbol semántico y te responde en voz.</p>
+    </div>
+    <ul class="conns" aria-label="Conectivos reconocidos">
+      <li>y <b>∧</b></li><li>o <b>∨</b></li><li>no <b>¬</b></li><li>si… entonces <b>→</b></li><li>si y solo si <b>↔</b></li>
+    </ul>
+  </div>
+</header>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(300px,400px) minmax(0,1fr);gap:clamp(20px,3vw,36px);align-items:start}
+.col{display:grid;gap:26px}
+.blk{display:grid;gap:10px}
+label.h{font-weight:600;font-size:18px}
+textarea{width:100%;min-height:190px;resize:vertical;font:16px/1.6 Literata,Georgia,serif;color:var(--ink);background:var(--card);border:1.5px solid var(--edge);border-radius:8px;padding:12px 14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--rule);background:var(--card);border-radius:999px;padding:7px 12px;font-size:14px;min-height:36px}
+.chip:hover{border-color:var(--pru);color:var(--pru)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--edge);background:var(--card);font-weight:600}
+.btn.pri{background:var(--pru);border-color:var(--pru);color:var(--bg)}
+.btn.sm{min-height:38px;padding:0 12px;font-size:14px;font-weight:600}
+.btn:hover{filter:brightness(1.08)}
+.btn svg{flex:none}
+.kbd{font-size:13px}
+.tips{margin:0;padding-left:18px;font-size:14.5px;color:var(--mute);display:grid;gap:3px}
+.tips b{color:var(--ink);font-weight:600}
+.err{border:1.5px solid var(--car);border-radius:8px;padding:10px 14px;color:var(--car);font-size:15px}
+.err ul{margin:6px 0 0;padding-left:18px}
+.err q{color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+td.lt{font-family:"STIX Two Text",serif;font-size:19px;font-weight:600;color:var(--pru);width:3em}
+.rules{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.rules li{display:grid;gap:4px;border-bottom:1px solid var(--rule);padding-bottom:12px}
+.src{font-size:15.5px}
+.src .kw{color:var(--pru);font-weight:600;border-bottom:1.5px solid var(--pru)}
+.src .at{background:color-mix(in srgb,var(--pru) 9%,transparent);border-radius:4px;padding:1px 3px}
+.src sub{color:var(--pru);font-weight:600;font-size:13px;margin-left:2px}
+.fm{font-size:19px}
+.fm b{font-family:Literata,Georgia,serif;font-size:15px;color:var(--mute);margin-right:4px}
+.voz{border:1.5px solid var(--pru);border-radius:12px;padding:14px;display:grid;gap:10px;background:color-mix(in srgb,var(--pru) 5%,var(--card))}
+.voz h3{display:flex;align-items:center;gap:8px}
+.mic.on{background:var(--car);border-color:var(--car);color:#fff}
+.mic.on .dot{display:inline-block}
+.dot{display:none;width:9px;height:9px;border-radius:50%;background:#fff;animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+.heard{font-size:15px;min-height:1.5em}
+.heard q{font-style:italic}
+.tog{display:flex;align-items:center;gap:8px;font-size:15px;min-height:36px}
+.tog input{width:20px;height:20px;accent-color:var(--pru)}
+</style>
+
+<style>
+.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1.5px solid var(--rule)}
+.tab{border:0;background:none;padding:10px 14px;min-height:44px;font-weight:600;color:var(--mute);border-bottom:3px solid transparent;margin-bottom:-1.5px}
+.tab[aria-selected=true]{color:var(--pru);border-bottom-color:var(--pru)}
+.modo{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:14.5px;border:0;margin:0;padding:0}
+.modo legend{float:left;font-weight:600;margin-right:6px;padding:0}
+.modo label{display:flex;align-items:center;gap:6px;min-height:36px}
+.modo input{width:18px;height:18px;accent-color:var(--pru)}
+.card{border:1px solid var(--rule);border-radius:12px;background:var(--card);overflow:hidden}
+.thead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 16px;align-items:center;padding:14px 16px 10px;border-bottom:1px solid var(--rule)}
+.pbody{padding:16px;display:grid;gap:14px}
+.find{font-size:clamp(20px,2.2vw,25px);font-weight:600;line-height:1.25;letter-spacing:-.01em}
+.find.ok{color:var(--pru)}.find.bad{color:var(--car)}
+.facts{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.facts li{border:1px solid var(--rule);border-radius:8px;padding:6px 10px;font-size:15px}
+.facts b{font-size:17px;color:var(--pru);margin-right:4px}
+.fires{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.fires li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--rule)}
+.badge{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--pru);color:var(--bg);font-weight:700;font-size:14px}
+.fl{font-size:16.5px}
+.fl .fx{font-size:18px}
+.fires .muted{font-size:14.5px}
+.goal{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.goal label{font-weight:600}
+.goal input{flex:1 1 220px;min-height:44px;font:16px Literata,Georgia,serif;color:var(--ink);background:var(--card);border:1.5px solid var(--edge);border-radius:8px;padding:0 12px}
+.chain{margin:0;padding-left:22px;display:grid;gap:6px}
+.chain .fx{font-size:17px}
+.pt,.pt ul{list-style:none;margin:0;padding:0}
+.pt ul{margin-left:12px;padding-left:16px;border-left:1.5px solid var(--rule)}
+.pt li{padding:5px 0}
+.pt .gl b{font-size:18px;margin-right:4px}
+.pt .ok>.gl b{color:var(--pru)}.pt .no>.gl b{color:var(--car)}
+.pt .rl{font-size:14.5px;color:var(--mute)}
+.pt .rl .fx{font-size:16px;color:var(--ink)}
+.tag{font-size:13.5px;font-weight:600;white-space:nowrap}
+.tag.ok{color:var(--pru)}.tag.no{color:var(--car)}
+.V{color:var(--pru);font-weight:700}.F{color:var(--car);font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--mute)}
+.legend b{font-family:"STIX Two Text",serif;font-size:16px}
+#tbox{position:relative;min-height:240px;max-height:72vh;overflow:auto;background-color:var(--card);background-image:radial-gradient(color-mix(in srgb,var(--edge) 38%,transparent) 1px,transparent 1.3px);background-size:18px 18px}
+#tree{display:block;margin:0 auto}
+#tree .nf{font:17px "STIX Two Text","Cambria Math","Times New Roman",serif;fill:var(--ink)}
+#tree .used{fill-opacity:.58}
+#tree .nn,#tree .nj,#tree .ml{font:12.5px Literata,Georgia,serif;fill:var(--mute)}
+#tree .ck{font:700 14px Literata,Georgia,serif;fill:var(--pru)}
+#tree .xm{font:700 22px "STIX Two Text",serif;fill:var(--car)}
+#tree .om{font:600 22px "STIX Two Text",serif;fill:var(--pru)}
+#tree .ml.car{fill:var(--car)}#tree .ml.pru{fill:var(--pru)}
+#tree .lm{cursor:pointer}
+#tree .nw{animation:fade .45s ease-out}
+@keyframes fade{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.empty{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--mute)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:12px 16px;border-top:1px solid var(--rule)}
+.ctl .row{gap:6px}
+.ib{display:inline-grid;place-items:center;min-width:44px;min-height:44px;border:1px solid var(--rule);background:var(--card);border-radius:8px;font-size:16px}
+.ib:hover{border-color:var(--pru)}
+.ib:disabled{opacity:.4;cursor:default}
+.pos{font-size:14px;color:var(--mute);white-space:nowrap;padding:0 6px}
+#steptxt{padding:0 16px 16px;font-size:15.5px;min-height:3.2em}
+#steptxt .fx{font-size:17px}
+.res{display:grid;gap:14px;margin-top:22px}
+.res h2{font-size:clamp(24px,2.6vw,30px)}
+.res h2.ok{color:var(--pru)}.res h2.bad{color:var(--car)}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.fig1{border-top:2px solid var(--ink);padding-top:6px}
+.fig1 b{display:block;font-size:30px;line-height:1.1;font-weight:600}
+.fig1.c b{color:var(--car)}.fig1.o b{color:var(--pru)}
+.fig1 span{font-size:14px;color:var(--mute)}
+.bt td,.bt th{text-align:center;white-space:nowrap}
+.bt td:nth-child(2),.bt th:nth-child(2){text-align:left}
+.bt tbody tr{cursor:pointer}
+.bt tbody tr:hover,.bt tbody tr.on{background:color-mix(in srgb,var(--pru) 8%,transparent)}
+.st-c{color:var(--car)}.st-o{color:var(--pru);font-weight:600}
+.models{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.models li{border-left:3px solid var(--pru);padding:4px 0 4px 12px}
+.chk{font-size:14.5px;color:var(--mute)}
+.warn{color:var(--car);font-size:15px}
+</style>
+
+<main class="band">
+  <div class="wrap app">
+    <div class="col" id="left">
+      <section class="blk" aria-labelledby="lb">
+        <label class="h" id="lb" for="kb">Base de conocimiento</label>
+        <p class="muted" style="font-size:14.5px">Una regla o hecho por línea. Escribe la misma idea siempre con las mismas palabras.</p>
+        <textarea id="kb" spellcheck="false"></textarea>
+        <div class="row">
+          <button class="btn pri" id="go" type="button">Razonar</button>
+          <button class="btn" id="clr" type="button">Borrar</button>
+          <span class="muted kbd">o Ctrl + Enter</span>
+        </div>
+        <div id="errs" class="err" hidden></div>
+      </section>
+
+      <section class="voz" aria-labelledby="hv">
+        <h3 id="hv"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12z"/></svg>Interfaz de voz</h3>
+        <div class="row">
+          <button class="btn mic" id="micR" type="button" data-m="r"><span class="dot"></span><span class="lbl">Dictar regla o hecho</span></button>
+          <button class="btn mic" id="micQ" type="button" data-m="q"><span class="dot"></span><span class="lbl">Hacer una pregunta</span></button>
+        </div>
+        <p class="heard" id="heard" aria-live="polite"></p>
+        <div class="row" style="justify-content:space-between">
+          <label class="tog"><input type="checkbox" id="hablar" checked> Responder en voz</label>
+          <button class="btn sm" id="callar" type="button">Detener voz</button>
+        </div>
+        <p class="muted" style="font-size:14px" id="vozst">Di una regla como «si llueve entonces no voy a trabajar» o un hecho como «es de día». Para preguntar: «voy a trabajar». Comandos: «qué puedo concluir», «construir árbol», «leer reglas», «quitar la última regla», «borrar todo», «ayuda».</p>
+      </section>
+
+      <section class="blk">
+        <p class="muted" style="font-size:14px">Ejemplos para probar:</p>
+        <div class="chips" id="ej"></div>
+        <ul class="tips">
+          <li><b>Negación:</b> «no voy a trabajar» se lee ¬q, no como un átomo nuevo.</li>
+          <li><b>Condicional sin «entonces»:</b> «Si llueve, no salgo» o «Salgo si hace sol».</li>
+          <li><b>También entiende:</b> pero (∧), ni… ni, solo si, no es cierto que, es falso que.</li>
+          <li><b>Agrupar:</b> usa paréntesis, y [corchetes] para que una frase con «y» u «o» cuente como un solo átomo.</li>
+        </ul>
+      </section>
+
+      <section class="blk" aria-labelledby="ha">
+        <h2 id="ha">Tabla de átomos</h2>
+        <div class="scroll"><table id="atoms"><thead><tr><th>Letra</th><th>Significado</th><th>Aparece en</th></tr></thead><tbody></tbody></table></div>
+      </section>
+
+      <section class="blk" aria-labelledby="hr">
+        <h2 id="hr">Reglas y fórmulas</h2>
+        <ol class="rules" id="rules"></ol>
+      </section>
+    </div>
+
+    <div class="col" id="right" style="gap:16px">
+      <div class="tabs" role="tablist" aria-label="Tipo de razonamiento">
+        <button class="tab" role="tab" id="t-adelante" data-t="adelante" aria-selected="true" aria-controls="p-adelante">Hacia adelante</button>
+        <button class="tab" role="tab" id="t-atras" data-t="atras" aria-selected="false" aria-controls="p-atras">Hacia atrás</button>
+        <button class="tab" role="tab" id="t-arbol" data-t="arbol" aria-selected="false" aria-controls="p-arbol">Árbol semántico</button>
+      </div>
+      <fieldset class="modo" id="modo">
+        <legend>Razonamiento:</legend>
+        <label><input type="radio" name="modo" value="mp"> Solo modus ponens</label>
+        <label><input type="radio" name="modo" value="full" checked> Completo (también contrapositiva y silogismo disyuntivo)</label>
+      </fieldset>
+
+      <section class="card" id="p-adelante" role="tabpanel" aria-labelledby="t-adelante">
+        <div class="thead">
+          <h2>Encadenamiento hacia adelante</h2>
+          <button class="btn sm say" type="button" data-s="f"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>Leer en voz</button>
+        </div>
+        <div class="pbody" id="fwd" aria-live="polite"></div>
+      </section>
+
+      <section class="card" id="p-atras" role="tabpanel" aria-labelledby="t-atras" hidden>
+        <div class="thead">
+          <h2>Encadenamiento hacia atrás</h2>
+          <button class="btn sm say" type="button" data-s="b"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>Leer en voz</button>
+        </div>
+        <div class="pbody">
+          <form class="goal" id="gform">
+            <label for="goal">Meta</label>
+            <input id="goal" autocomplete="off" placeholder="¿voy a trabajar?">
+            <button class="btn pri" type="submit">Demostrar</button>
+            <button class="btn mic" type="button" data-m="q"><span class="dot"></span><span class="lbl">Preguntar por voz</span></button>
+          </form>
+          <div class="chips" id="gchips" aria-label="Metas rápidas"></div>
+          <div id="bwd" style="display:grid;gap:14px" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="p-arbol" role="tabpanel" aria-labelledby="t-arbol" hidden>
+        <div class="card">
+          <div class="thead">
+            <h2>Árbol semántico</h2>
+            <div class="legend"><span><b style="color:var(--pru)">✓</b> fórmula aplicada</span><span><b style="color:var(--car)">✕</b> rama cerrada</span><span><b style="color:var(--pru)">○</b> rama abierta</span></div>
+          </div>
+          <div id="tbox" tabindex="0" aria-label="Árbol semántico; usa las flechas para avanzar o retroceder pasos"><svg id="tree" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Árbol semántico"></svg><div class="empty" id="tempty" hidden></div></div>
+          <div class="ctl">
+            <div class="row">
+              <button class="ib" id="s0" type="button" title="Primer paso" aria-label="Primer paso"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 3h2v10H3zM13 3v10L6 8z"/></svg></button>
+              <button class="ib" id="sp" type="button" title="Paso anterior" aria-label="Paso anterior"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M11 3v10L4 8z"/></svg></button>
+              <button class="ib" id="pl" type="button" style="padding:0 14px">Reproducir</button>
+              <button class="ib" id="sn" type="button" title="Paso siguiente" aria-label="Paso siguiente"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 3v10l7-5z"/></svg></button>
+              <button class="ib" id="se" type="button" title="Último paso" aria-label="Último paso"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M11 3h2v10h-2zM3 3v10l7-5z"/></svg></button>
+              <span class="pos" id="pos"></span>
+            </div>
+            <div class="row">
+              <button class="ib" id="zo" type="button" aria-label="Alejar">−</button>
+              <span class="pos" id="zv">100%</span>
+              <button class="ib" id="zi" type="button" aria-label="Acercar">+</button>
+              <button class="ib" id="zf" type="button" style="padding:0 12px">Ajustar</button>
+            </div>
+          </div>
+          <p id="steptxt" aria-live="polite"></p>
+        </div>
+        <section class="res" id="result" aria-live="polite"></section>
+      </section>
+    </div>
+  </div>
+</main>
+
+<style>
+.ref{border-top:1px solid var(--rule)}
+.ref .intro{max-width:70ch;margin-top:8px;color:var(--mute)}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:20px}
+.how div{border-top:2px solid var(--pru);padding-top:10px;display:grid;gap:6px;align-content:start}
+.how p{font-size:15px;color:var(--mute)}
+.how b{color:var(--ink)}
+.rg{display:grid;gap:14px;margin-top:22px}
+.rg h3{display:flex;gap:10px;align-items:baseline}
+.rg h3 span{font-weight:400;font-size:15px;color:var(--mute);letter-spacing:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+@media(min-width:900px){#ra{grid-template-columns:repeat(4,minmax(0,1fr))}#rb{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.rc{border:1px solid var(--rule);border-radius:10px;padding:14px 12px 12px;background:var(--card);text-align:center;display:grid;gap:4px}
+.rc.used{border-color:var(--pru);box-shadow:inset 0 0 0 1px var(--pru)}
+.rc .top{font-size:19px}
+.rc svg{width:100%;height:22px;display:block}
+.rc svg line{stroke:var(--edge);stroke-width:1.4}
+.rc .bot{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));font-size:18px;line-height:1.35}
+.rc .nm{font-size:13.5px;color:var(--mute);margin-top:6px}
+.rc .nm b{color:var(--pru);font-weight:600}
+footer{border-top:1px solid var(--rule);font-size:14px;color:var(--mute)}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}#right{order:-1}.how{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13.5px}th,td{padding:6px 5px}.figs b{font-size:24px}#tbox{min-height:200px}.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.tab{padding:8px 4px;font-size:14.5px;line-height:1.2}}
+</style>
+<section class="band ref" aria-labelledby="hx">
+  <div class="wrap">
+    <h2 id="hx">Cómo razona el motor</h2>
+    <div class="how">
+      <div><h3>Hacia adelante</h3><p>Parte de los <b>hechos</b> y recorre las reglas en orden, vuelta tras vuelta. Una regla <b>se dispara</b> cuando lo que ya se sabe obliga un valor nuevo; se repite hasta que ninguna regla agrega nada.</p></div>
+      <div><h3>Hacia atrás</h3><p>Parte de la <b>meta</b>. Busca reglas que la concluyan y convierte su condición en <b>submetas</b>, hasta llegar a hechos. Si no lo logra, intenta demostrar lo contrario y dice qué hechos faltarían.</p></div>
+      <div><h3>Voz</h3><p>Dicta reglas, hechos o preguntas con el micrófono y escucha la respuesta. Funciona en Chrome y Edge; en otros navegadores se puede escribir y escuchar.</p></div>
+    </div>
+    <p class="intro" style="margin-top:18px"><b>Solo modus ponens</b> usa las reglas como en un sistema experto clásico: si se cumple la condición, se concluye la consecuencia. <b>Completo</b> además usa la contrapositiva (si la consecuencia es falsa, la condición también) y el silogismo disyuntivo (si una opción de un «o» es falsa, la otra es verdadera).</p>
+    <div class="rg"><h3>Reglas del árbol semántico que no ramifican <span>se escriben una debajo de otra</span></h3><div class="cards" id="ra"></div></div>
+    <div class="rg"><h3>Reglas que ramifican <span>abren dos ramas</span></h3><div class="cards" id="rb"></div></div>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">Marco Antonio Palos López · Sistemas Expertos, Prof. José Ramón Navarro Márquez · Ingeniería en Mecatrónica, CETI Colomos · 3er parcial</div>
+</footer>
+
+<script>
+{
+// ==MOTOR== (sin dependencias del navegador)
+const Motor = (() => {
+  const T = {W:'W',AND:'AND',OR:'OR',NOT:'NOT',NOTC:'NOTC',NI:'NI',SI:'SI',THEN:'THEN',ONLY:'ONLY',IFF:'IFF',COMMA:'COMMA',LP:'LP',RP:'RP'};
+  const SYM = {AND:'∧',OR:'∨',NOT:'¬',NOTC:'¬',NI:'¬',SI:'→',THEN:'→',ONLY:'→',IFF:'↔'};
+  const PHR = [
+    ['si y solo si',T.IFF],['si y sólo si',T.IFF],['si y solamente si',T.IFF],
+    ['no es cierto que',T.NOTC],['no es verdad que',T.NOTC],['no es el caso que',T.NOTC],['es falso que',T.NOTC],['no ocurre que',T.NOTC],['no sucede que',T.NOTC],
+    ['solo si',T.ONLY],['sólo si',T.ONLY],['solamente si',T.ONLY],['implica que',T.THEN],['o bien',T.OR],
+    ['entonces',T.THEN],['implica',T.THEN],['sii',T.IFF],['si',T.SI],['y',T.AND],['e',T.AND],['pero',T.AND],['o',T.OR],['u',T.OR],['no',T.NOT],['ni',T.NI]
+  ].map(([p,t]) => [p.split(' '),t]).sort((a,b) => b[0].length - a[0].length);
+  const RE = /\[([^\]]*)\]|<->|<=>|↔|->|=>|→|∧|&|\^|∨|\||¬|~|[(),]|[\p{L}\p{N}_'’]+/gu;
+  const SYMT = {'<->':T.IFF,'<=>':T.IFF,'↔':T.IFF,'->':T.THEN,'=>':T.THEN,'→':T.THEN,'∧':T.AND,'&':T.AND,'^':T.AND,'∨':T.OR,'|':T.OR,'¬':T.NOT,'~':T.NOT,'(':T.LP,')':T.RP,',':T.COMMA};
+
+  function tokenize(src){
+    const raw = [];
+    for (const m of src.matchAll(RE)){
+      const s = m.index, e = s + m[0].length;
+      if (m[1] !== undefined){ const inner = m[1].trim(); if (inner) raw.push({t:T.W,text:inner,lit:true,s,e}); continue; }
+      if (SYMT[m[0]]) raw.push({t:SYMT[m[0]],text:m[0],s,e,sym:true});
+      else raw.push({t:T.W,text:m[0],low:m[0].toLowerCase(),s,e});
+    }
+    const out = [];
+    for (let i = 0; i < raw.length;){
+      let hit = null;
+      if (raw[i].low) for (const [ws,t] of PHR){
+        if (ws.every((w,k) => raw[i+k] && raw[i+k].low === w)){ hit = [ws.length,t]; break; }
+      }
+      if (hit){ const a = raw[i], b = raw[i+hit[0]-1]; out.push({t:hit[1],text:src.slice(a.s,b.e),s:a.s,e:b.e,kw:true}); i += hit[0]; }
+      else { out.push(raw[i]); i++; }
+    }
+    for (const t of out) if (SYM[t.t]) t.op = SYM[t.t];
+    return out;
+  }
+
+  function parse(toks){
+    let i = 0; const atoms = [];
+    const fail = m => { throw new Error(m); };
+    const plus = (st,...ts) => { const n = new Set(st); for (const t of ts) n.add(t); return n; };
+    const sig = st => { while (i < toks.length && toks[i].t === T.COMMA && !st.has(T.COMMA)) i++; return toks[i]; };
+    const is = (t,st) => { const k = sig(st); return !!k && k.t === t && !st.has(t); };
+    const N = a => ({t:'not',a}), B = (t,a,b) => ({t,a,b});
+    function iff(st){
+      if (is(T.NOTC,st)){ i++; return N(iff(st)); }
+      const s2 = plus(st,T.IFF); let L = imp(s2);
+      while (is(T.IFF,st)){ i++; L = B('iff',L,imp(s2)); }
+      return L;
+    }
+    function thenAhead(st){
+      let d = 0;
+      for (let j = i; j < toks.length; j++){
+        const t = toks[j].t;
+        if (t === T.LP) d++;
+        else if (t === T.RP){ if (!d) return false; d--; }
+        else if (!d){ if (t === T.THEN) return true; if (t === T.SI || (t !== T.COMMA && st.has(t))) return false; }
+      }
+      return false;
+    }
+    function imp(st){
+      if (is(T.NOTC,st)){ i++; return N(imp(st)); }
+      if (is(T.SI,st)){
+        const at = toks[i]; i++;
+        const ht = thenAhead(st);
+        const A = iff(plus(st,T.THEN,T.SI,...(ht ? [] : [T.COMMA])));
+        while (toks[i] && toks[i].t === T.COMMA) i++;
+        if (toks[i] && toks[i].t === T.THEN) i++;
+        const k = sig(st);
+        if (!k || st.has(k.t)) fail('Después de «' + at.text + ' …» falta la consecuencia: sepárala con una coma o con «entonces».');
+        return B('imp',A,imp(st));
+      }
+      const s2 = plus(st,T.THEN,T.SI,T.ONLY);
+      const L = or(s2);
+      if (is(T.THEN,st)){ i++; return B('imp',L,imp(st)); }
+      if (is(T.ONLY,st)){ i++; return B('imp',L,or(s2)); }
+      if (is(T.SI,st)){ i++; return B('imp',or(s2),L); }
+      return L;
+    }
+    function or(st){ const s2 = plus(st,T.OR); let L = and(s2); while (is(T.OR,st)){ i++; L = B('or',L,and(s2)); } return L; }
+    function and(st){
+      const s2 = plus(st,T.AND,T.NI); let L = un(s2);
+      for (;;){
+        if (is(T.AND,st)){ i++; L = B('and',L,un(s2)); }
+        else if (is(T.NI,st)){ i++; L = B('and',L,N(un(s2))); }
+        else break;
+      }
+      return L;
+    }
+    function un(st){
+      const k = sig(st);
+      if (!k) fail('La frase termina antes de tiempo: falta una proposición al final.');
+      if (k.t === T.NOT || k.t === T.NI){ i++; return N(un(st)); }
+      if (k.t === T.NOTC){ i++; return N(iff(new Set([...st].filter(t => t !== T.AND && t !== T.OR && t !== T.NI)))); }
+      if (k.t === T.LP){
+        i++; const e = iff(new Set([T.RP]));
+        if (!toks[i] || toks[i].t !== T.RP) fail('Falta cerrar un paréntesis «)».');
+        i++; return e;
+      }
+      if (k.t === T.W){
+        const ws = [];
+        while (i < toks.length && toks[i].t === T.W){ ws.push(toks[i]); i++; }
+        const a = {t:'atom',name:ws.map(w => w.text).join(' '),s:ws[0].s,e:ws[ws.length-1].e};
+        atoms.push(a); return a;
+      }
+      if (k.t === T.RP) fail('Sobra un paréntesis «)».');
+      fail('Falta una proposición antes de «' + k.text + '».');
+    }
+    const f = iff(new Set());
+    while (i < toks.length && toks[i].t === T.COMMA) i++;
+    if (i < toks.length){
+      const k = toks[i];
+      if (k.t === T.RP) fail('Sobra un paréntesis «)».');
+      if (k.t === T.W){ const rest = toks.slice(i).map(t => t.text).join(' '); fail('Falta un conector (y, o, si… entonces…) antes de «' + (rest.length > 40 ? rest.slice(0,40) + '…' : rest) + '».'); }
+      fail('No esperaba «' + k.text + '» en esta posición.');
+    }
+    return {f,atoms};
+  }
+
+  const key = s => s.toLowerCase().normalize('NFD').replace(/ñ/g,'ñ').replace(/[̀-ͯ]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const LET = 'pqrstuwxyzabcdefghijklmno'.split('');
+  const letter = k => k < LET.length ? LET[k] : LET[k % LET.length] + String(Math.floor(k / LET.length)).replace(/\d/g, d => '₀₁₂₃₄₅₆₇₈₉'[d]);
+  const OPS = {and:'∧',or:'∨',imp:'→',iff:'↔'};
+  function str(f,L){
+    if (f.t === 'atom') return L[f.id];
+    if (f.t === 'not') return '¬' + (f.a.t === 'atom' || f.a.t === 'not' ? str(f.a,L) : '(' + str(f.a,L) + ')');
+    const w = (c,left) => (c.t === 'atom' || c.t === 'not' || (left && c.t === f.t && (f.t === 'and' || f.t === 'or'))) ? str(c,L) : '(' + str(c,L) + ')';
+    return w(f.a,true) + ' ' + OPS[f.t] + ' ' + w(f.b,false);
+  }
+
+  function splitLines(text){
+    const out = [];
+    text.split(/\r?\n/).forEach((ln,idx) => {
+      const s = ln.trim(); if (!s || /^(#|\/\/)/.test(s)) return;
+      const q = [...s.matchAll(/[«“"]([^«»“”"]+)[»”"]/g)].map(m => m[1]);
+      const parts = q.length ? q : s.split(/;|\.(?=\s|$)/);
+      for (let p of parts){
+        p = p.replace(/^\s*(?:R\s*\d+\s*[:.)\-]|\d+\s*[.):\-]|[-•*·])\s*/i,'').trim().replace(/[.;:]+$/,'').trim();
+        if (p) out.push({src:p,line:idx+1});
+      }
+    });
+    return out;
+  }
+
+  const n_ = x => ({t:'not',a:x});
+  function expand(f){
+    switch (f.t){
+      case 'and': return {sym:'∧',name:'Conjunción',type:'a',out:[[f.a,f.b]]};
+      case 'or':  return {sym:'∨',name:'Disyunción',type:'b',out:[[f.a],[f.b]]};
+      case 'imp': return {sym:'→',name:'Condicional',type:'b',out:[[n_(f.a)],[f.b]]};
+      case 'iff': return {sym:'↔',name:'Bicondicional',type:'b',out:[[f.a,f.b],[n_(f.a),n_(f.b)]]};
+      case 'not': { const g = f.a; switch (g.t){
+        case 'not': return {sym:'¬¬',name:'Doble negación',type:'a',out:[[g.a]]};
+        case 'and': return {sym:'¬∧',name:'Negación de la conjunción',type:'b',out:[[n_(g.a)],[n_(g.b)]]};
+        case 'or':  return {sym:'¬∨',name:'Negación de la disyunción',type:'a',out:[[n_(g.a),n_(g.b)]]};
+        case 'imp': return {sym:'¬→',name:'Negación del condicional',type:'a',out:[[g.a,n_(g.b)]]};
+        case 'iff': return {sym:'¬↔',name:'Negación del bicondicional',type:'b',out:[[g.a,n_(g.b)],[n_(g.a),g.b]]};
+      }}
+    }
+    return null;
+  }
+  const isLit = f => f.t === 'atom' || (f.t === 'not' && f.a.t === 'atom');
+
+  function tableau(rules,max){
+    max = max || 3000;
+    const nodes = [], steps = [];
+    const mk = (f,par,just,step) => { const n = {id:nodes.length,num:nodes.length+1,f,parent:par,kids:[],just,step,applied:0,closed:null}; nodes.push(n); if (par) par.kids.push(n); return n; };
+    let p = null; rules.forEach((r,k) => { p = mk(r.f,p,{premise:k},0); });
+    const closeIf = (leaf,step) => {
+      const path = []; for (let n = leaf; n; n = n.parent) path.push(n);
+      for (let j = 0; j < path.length; j++){
+        const a = path[j]; if (!isLit(a.f)) continue;
+        const pos = a.f.t === 'atom', id = pos ? a.f.id : a.f.a.id;
+        for (let k = j+1; k < path.length; k++){
+          const b = path[k]; if (!isLit(b.f)) continue;
+          const bp = b.f.t === 'atom', id2 = bp ? b.f.id : b.f.a.id;
+          if (id2 === id && bp !== pos){ leaf.closed = {step,atom:id,a:b.id,b:a.id}; return true; }
+        }
+      }
+      return false;
+    };
+    const s0 = {kind:'start',added:nodes.map(n => n.id),closed:[]};
+    if (closeIf(p,0)) s0.closed.push(p.id);
+    steps.push(s0);
+    let aborted = false;
+    for (let k = 1;; k++){
+      const open = nodes.filter(n => !n.kids.length && !n.closed);
+      let best = null, br = Infinity;
+      for (const L of open) for (let n = L; n; n = n.parent){
+        if (n.applied || isLit(n.f)) continue;
+        const r = (expand(n.f).type === 'b' ? 1e7 : 0) + n.id;
+        if (r < br){ br = r; best = n; }
+      }
+      if (!best) break;
+      if (nodes.length > max){ aborted = true; break; }
+      const rule = expand(best.f);
+      const below = open.filter(L => { for (let n = L; n; n = n.parent) if (n === best) return true; return false; });
+      const added = [], ends = [];
+      for (const L of below) for (const seq of rule.out){
+        let q = L;
+        for (const f of seq){ q = mk(f,q,{from:best.num,sym:rule.sym},k); added.push(q.id); }
+        ends.push(q);
+      }
+      best.applied = k;
+      const closed = ends.filter(e => closeIf(e,k)).map(e => e.id);
+      steps.push({kind:'apply',node:best.id,rule,added,closed,nb:below.length});
+    }
+    const leaves = [];
+    (function dfs(n){ if (!n.kids.length){ leaves.push(n); return; } n.kids.forEach(dfs); })(nodes[0]);
+    leaves.forEach((l,k) => { l.branch = k+1; });
+    const branches = leaves.map(l => {
+      const path = []; for (let n = l; n; n = n.parent) path.unshift(n);
+      const val = {};
+      for (const n of path){ if (n.f.t === 'atom') val[n.f.id] = true; else if (n.f.t === 'not' && n.f.a.t === 'atom') val[n.f.a.id] = false; }
+      return {n:l.branch,leaf:l,closed:l.closed,val,path};
+    });
+    return {nodes,steps,branches,aborted};
+  }
+
+  function ev(f,v){
+    switch (f.t){
+      case 'atom': return v[f.id];
+      case 'not': return !ev(f.a,v);
+      case 'and': return ev(f.a,v) && ev(f.b,v);
+      case 'or': return ev(f.a,v) || ev(f.b,v);
+      case 'imp': return !ev(f.a,v) || ev(f.b,v);
+      case 'iff': return ev(f.a,v) === ev(f.b,v);
+    }
+  }
+  function tabla(rules,n){
+    if (n > 16) return null;
+    const tot = 2 ** n, v = new Array(n), models = []; let c = 0;
+    for (let m = 0; m < tot; m++){
+      for (let k = 0; k < n; k++) v[k] = !((m >> (n-1-k)) & 1);
+      if (rules.every(r => ev(r.f,v))){ c++; if (models.length < 32) models.push(v.slice()); }
+    }
+    return {c,tot,models};
+  }
+
+  function analizar(text){
+    const items = splitLines(text), rules = [], errors = [];
+    for (const it of items){
+      try {
+        const toks = tokenize(it.src); if (!toks.length) continue;
+        const r = parse(toks);
+        rules.push({src:it.src,line:it.line,toks,f:r.f,atoms:r.atoms});
+      } catch (e){ errors.push({src:it.src,line:it.line,msg:e.message}); }
+    }
+    const atoms = [], idx = new Map();
+    rules.forEach((r,ri) => r.atoms.forEach(a => {
+      const k = key(a.name) || a.name;
+      if (!idx.has(k)){
+        let d = a.name;
+        if (a.s === 0 && /^\p{Lu}\p{Ll}/u.test(d)) d = d.charAt(0).toLowerCase() + d.slice(1);
+        idx.set(k,atoms.length); atoms.push({d,k,used:new Set()});
+      }
+      a.id = idx.get(k); atoms[a.id].used.add(ri);
+    }));
+    const L = atoms.map((_,k) => letter(k));
+    if (errors.length || !rules.length) return {errors,rules,atoms,L};
+    const tab = tableau(rules);
+    const tt = tabla(rules,atoms.length);
+    return {errors,rules,atoms,L,tab,tt};
+  }
+
+  // ---------- 3er parcial: lógica de tres valores y encadenamientos ----------
+  const NOT = a => ({t:'not',a});
+  const atomsOf = (f,s) => { s = s || new Set(); if (f.t === 'atom') s.add(f.id); else { atomsOf(f.a,s); if (f.b) atomsOf(f.b,s); } return s; };
+  function ev3(f,K){
+    switch (f.t){
+      case 'atom': return K[f.id];
+      case 'not': { const a = ev3(f.a,K); return a === undefined ? undefined : !a; }
+      case 'and': { const a = ev3(f.a,K), b = ev3(f.b,K); if (a === false || b === false) return false; if (a === true && b === true) return true; return undefined; }
+      case 'or':  { const a = ev3(f.a,K), b = ev3(f.b,K); if (a === true || b === true) return true; if (a === false && b === false) return false; return undefined; }
+      case 'imp': { const a = ev3(f.a,K), b = ev3(f.b,K); if (a === false || b === true) return true; if (a === true && b === false) return false; return undefined; }
+      case 'iff': { const a = ev3(f.a,K), b = ev3(f.b,K); if (a === undefined || b === undefined) return undefined; return a === b; }
+    }
+  }
+  // Qué valores quedan obligados para que f tenga el valor v, con lo que ya se sabe (K)
+  function force(f,v,K,full,ctx){
+    if (ev3(f,K) !== undefined) return [];
+    const use = g => { for (const id of atomsOf(g)) if (K[id] !== undefined) ctx.used.add(id); };
+    const kind = k => { if (!ctx.kind) ctx.kind = k; };
+    const fo = (g,w) => force(g,w,K,full,ctx);
+    switch (f.t){
+      case 'atom': return [[f.id,v]];
+      case 'not': return fo(f.a,!v);
+      case 'and':
+        if (v){ kind('conjunción'); return fo(f.a,true).concat(fo(f.b,true)); }
+        if (!full) return [];
+        if (ev3(f.a,K) === true){ use(f.a); kind('negación de la conjunción'); return fo(f.b,false); }
+        if (ev3(f.b,K) === true){ use(f.b); kind('negación de la conjunción'); return fo(f.a,false); }
+        return [];
+      case 'or':
+        if (!v){ kind('negación de la disyunción'); return fo(f.a,false).concat(fo(f.b,false)); }
+        if (!full) return [];
+        if (ev3(f.a,K) === false){ use(f.a); kind('silogismo disyuntivo'); return fo(f.b,true); }
+        if (ev3(f.b,K) === false){ use(f.b); kind('silogismo disyuntivo'); return fo(f.a,true); }
+        return [];
+      case 'imp': {
+        if (!v){ kind('negación del condicional'); return fo(f.a,true).concat(fo(f.b,false)); }
+        const a = ev3(f.a,K), b = ev3(f.b,K);
+        if (a === true){ use(f.a); kind('modus ponens'); return fo(f.b,true); }
+        if (full && b === false){ use(f.b); kind('contrapositiva (modus tollens)'); return fo(f.a,false); }
+        return [];
+      }
+      case 'iff': {
+        const a = ev3(f.a,K), b = ev3(f.b,K);
+        if (a !== undefined){ use(f.a); kind('bicondicional'); return fo(f.b, v ? a : !a); }
+        if (b !== undefined){ use(f.b); kind('bicondicional'); return fo(f.a, v ? b : !b); }
+        return [];
+      }
+    }
+    return [];
+  }
+  // Negación empujada hasta los átomos (forma normal negativa); → y ↔ positivos se conservan
+  function nnf(f){
+    if (f.t === 'atom') return f;
+    if (f.t !== 'not') return {t:f.t,a:nnf(f.a),b:nnf(f.b)};
+    const g = f.a;
+    switch (g.t){
+      case 'atom': return f;
+      case 'not': return nnf(g.a);
+      case 'and': return {t:'or',a:nnf(NOT(g.a)),b:nnf(NOT(g.b))};
+      case 'or':  return {t:'and',a:nnf(NOT(g.a)),b:nnf(NOT(g.b))};
+      case 'imp': return {t:'and',a:nnf(g.a),b:nnf(NOT(g.b))};
+      case 'iff': return {t:'iff',a:nnf(g.a),b:nnf(NOT(g.b))};
+    }
+  }
+  const lit = f => f.t === 'atom' ? [f.id,true] : (f.t === 'not' && f.a.t === 'atom') ? [f.a.id,false] : null;
+  const conjLits = f => { const l = lit(f); if (l) return [l]; if (f.t !== 'and') return null; const a = conjLits(f.a), b = conjLits(f.b); return a && b ? a.concat(b) : null; };
+  const disjLits = f => { const l = lit(f); if (l) return [l]; if (f.t !== 'or') return null; const a = disjLits(f.a), b = disjLits(f.b); return a && b ? a.concat(b) : null; };
+  const flatOr = f => f.t === 'or' ? flatOr(f.a).concat(flatOr(f.b)) : [f];
+  const isFact = f => !!conjLits(nnf(f));
+
+  // ENCADENAMIENTO HACIA ADELANTE: de los hechos a todo lo que se puede concluir
+  function forward(rules,n,full){
+    const K = new Array(n), by = new Array(n), log = []; let contra = null;
+    const fire = (i,pass,ctx,sets) => {
+      const seen = new Map();
+      for (const [id,v] of sets){ if (seen.has(id) && seen.get(id) !== v) return {rule:i,pass,id,why:'interna'}; seen.set(id,v); }
+      const nuevos = [...seen].filter(([id,v]) => K[id] !== v);
+      if (!nuevos.length) return null;
+      const used = [...ctx.used].map(id => [id,K[id]]);
+      for (const [id,v] of nuevos){ K[id] = v; by[id] = log.length; }
+      log.push({pass,rule:i,kind:pass === 0 ? 'hecho' : (ctx.kind || 'afirmación directa'),used,sets:nuevos});
+      return null;
+    };
+    rules.forEach((r,i) => {
+      if (contra || !isFact(r.f)) return;
+      if (ev3(r.f,K) === false){ contra = {rule:i,pass:0,why:'violada'}; return; }
+      const ctx = {used:new Set(),kind:null};
+      contra = fire(i,0,ctx,force(r.f,true,K,full,ctx));
+    });
+    for (let pass = 1; pass <= 200 && !contra; pass++){
+      let changed = false;
+      for (let i = 0; i < rules.length && !contra; i++){
+        const r = rules[i];
+        if (isFact(r.f)) continue;
+        if (ev3(r.f,K) === false){ contra = {rule:i,pass,why:'violada'}; break; }
+        const ctx = {used:new Set(),kind:null};
+        const sets = force(r.f,true,K,full,ctx);
+        if (!sets.length) continue;
+        const antes = log.length;
+        contra = fire(i,pass,ctx,sets);
+        if (log.length > antes) changed = true;
+      }
+      if (!changed) break;
+    }
+    if (!contra) rules.forEach((r,i) => { if (!contra && ev3(r.f,K) === false) contra = {rule:i,pass:'final',why:'violada'}; });
+    return {K,by,log,contra};
+  }
+
+  // ENCADENAMIENTO HACIA ATRÁS: de la meta a las submetas, hasta llegar a hechos
+  function productions(rules,full){
+    const P = [], facts = new Map();
+    const handle = (f,i) => {
+      const cl = conjLits(f);
+      if (cl){ for (const [id,v] of cl){ const k = id + ':' + v; if (!facts.has(k)) facts.set(k,i); } return; }
+      const add = (concl,prem,kind) => { const c = conjLits(concl); if (c) for (const [id,v] of c) P.push({id,v,prem,rule:i,kind}); };
+      if (f.t === 'and'){ handle(f.a,i); handle(f.b,i); return; }
+      if (f.t === 'imp'){
+        add(f.b,f.a,'regla');
+        if (full){ const d = disjLits(f.a); if (d) for (const [id,v] of d) P.push({id,v:!v,prem:nnf(NOT(f.b)),rule:i,kind:'contrapositiva'}); }
+      } else if (f.t === 'iff'){
+        add(f.b,f.a,'bicondicional'); add(f.a,f.b,'bicondicional');
+        const lb = lit(f.b), la = lit(f.a);
+        if (lb) P.push({id:lb[0],v:!lb[1],prem:nnf(NOT(f.a)),rule:i,kind:'bicondicional'});
+        if (la) P.push({id:la[0],v:!la[1],prem:nnf(NOT(f.b)),rule:i,kind:'bicondicional'});
+      } else if (full && f.t === 'or'){
+        const ds = flatOr(f);
+        ds.forEach((d,j) => {
+          const c = conjLits(d); if (!c) return;
+          const prem = ds.filter((_,k) => k !== j).map(o => nnf(NOT(o))).reduce((a,b) => ({t:'and',a,b}));
+          for (const [id,v] of c) P.push({id,v,prem,rule:i,kind:'silogismo disyuntivo'});
+        });
+      }
+    };
+    rules.forEach((r,i) => handle(nnf(r.f),i));
+    return {P,facts};
+  }
+  function backward(rules,goal,full){
+    const {P,facts} = productions(rules,full);
+    let count = 0; const path = new Set();
+    function pf(F,depth){
+      F = nnf(F);
+      const l = lit(F);
+      if (l) return pl(l[0],l[1],depth);
+      count++;
+      if (F.t === 'and'){ const a = pf(F.a,depth), b = pf(F.b,depth); return {t:'y',f:F,ok:a.ok && b.ok,kids:[a,b]}; }
+      if (F.t === 'or'){ const a = pf(F.a,depth); if (a.ok) return {t:'o',f:F,ok:true,kids:[a]}; const b = pf(F.b,depth); return {t:'o',f:F,ok:b.ok,kids:[a,b]}; }
+      if (F.t === 'imp') return pf({t:'or',a:NOT(F.a),b:F.b},depth);
+      return pf({t:'or',a:{t:'and',a:F.a,b:F.b},b:{t:'and',a:NOT(F.a),b:NOT(F.b)}},depth);
+    }
+    function pl(id,v,depth){
+      const k = id + ':' + v, node = {t:'lit',id,v,ok:false,tries:[]};
+      if (facts.has(k)){ node.ok = true; node.fact = facts.get(k); return node; }
+      if (path.has(k)){ node.cycle = true; return node; }
+      if (depth > 40 || ++count > 5000){ node.limit = true; return node; }
+      path.add(k);
+      for (const p of P){
+        if (p.id !== id || p.v !== v) continue;
+        const sub = pf(p.prem,depth + 1);
+        node.tries.push({p,sub});
+        if (sub.ok){ node.ok = true; node.via = {p,sub}; break; }
+      }
+      path.delete(k);
+      if (!node.tries.length) node.base = true;
+      return node;
+    }
+    const tree = pf(goal,0);
+    path.clear(); count = 0;
+    const neg = pf(NOT(goal),0);
+    return {tree,neg,facts:[...facts.keys()]};
+  }
+  function parseGoal(text,atoms){
+    let s = String(text).trim().replace(/^[¿¡\s]+/,'').replace(/[?!.\s]+$/,'');
+    s = s.replace(/^(pregunta:?|es (verdad|cierto) que|se cumple que|se puede (demostrar|saber) (que|si)|demuestra que|puedo saber si|sab(es|er) si|ser[aá] que)\s+/i,'');
+    const toks = tokenize(s);
+    if (!toks.length) throw new Error('Escribe una meta, por ejemplo «¿voy a trabajar?».');
+    const r = parse(toks);
+    const idx = new Map(atoms.map((a,k) => [a.k,k]));
+    const faltan = [];
+    for (const a of r.atoms){ const k = key(a.name) || a.name; if (idx.has(k)) a.id = idx.get(k); else faltan.push(a.name); }
+    if (faltan.length) throw new Error('No conozco «' + faltan.join('», «') + '»: esa proposición no aparece en la base de conocimiento. Escríbela igual que en las reglas.');
+    return r.f;
+  }
+
+  return {analizar,str,tokenize,parse,expand,ev,ev3,forward,backward,parseGoal,nnf,lit,atomsOf,key,isFact};
+})();
+
+// ==FIN MOTOR==
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const EJ = [
+  ['Ejemplo del video','Si es de día, entonces voy a trabajar\nSi llueve, entonces no voy a trabajar\nEs de día','¿voy a trabajar?'],
+  ['Identificar animal','Si tiene pelo, entonces es mamífero\nSi da leche, entonces es mamífero\nSi es mamífero y come carne, entonces es carnívoro\nSi es carnívoro y tiene manchas oscuras, entonces es guepardo\nSi es carnívoro y tiene rayas negras, entonces es tigre\nTiene pelo\nCome carne\nTiene rayas negras','¿es tigre?'],
+  ['Banda transportadora','Si hay energía y el botón está presionado, entonces el motor enciende\nSi el motor enciende, entonces la banda avanza\nSi la banda avanza y el sensor detecta pieza, entonces la cámara toma foto\nSi la cámara toma foto, entonces se mide la pieza\nHay energía\nEl botón está presionado\nEl sensor detecta pieza','¿se mide la pieza?'],
+  ['Cadena de reglas','Si estudio, entonces apruebo\nSi apruebo, entonces me gradúo\nSi me gradúo, entonces consigo trabajo\nEstudio','¿consigo trabajo?'],
+  ['Contradicción','Si estudio, entonces apruebo\nEstudio\nNo apruebo','¿apruebo?'],
+  ['Bicondicional','Voy a la fiesta si y solo si termino la tarea\nTermino la tarea o estoy cansado\nNo estoy cansado','¿voy a la fiesta?']
+];
+const RULES = [
+  {s:'∧',n:'Conjunción',top:'A ∧ B',out:[['A','B']]},
+  {s:'¬∨',n:'Negación de la disyunción',top:'¬(A ∨ B)',out:[['¬A','¬B']]},
+  {s:'¬→',n:'Negación del condicional',top:'¬(A → B)',out:[['A','¬B']]},
+  {s:'¬¬',n:'Doble negación',top:'¬¬A',out:[['A']]},
+  {s:'∨',n:'Disyunción',top:'A ∨ B',out:[['A'],['B']]},
+  {s:'→',n:'Condicional',top:'A → B',out:[['¬A'],['B']]},
+  {s:'↔',n:'Bicondicional',top:'A ↔ B',out:[['A','B'],['¬A','¬B']]},
+  {s:'¬∧',n:'Negación de la conjunción',top:'¬(A ∧ B)',out:[['¬A'],['¬B']]},
+  {s:'¬↔',n:'Negación del bicondicional',top:'¬(A ↔ B)',out:[['A','¬B'],['¬A','B']]}
+];
+const STORE = 'motor-inferencia-3p-texto', STORE_G = 'motor-inferencia-3p-meta';
+let res = null, cur = 0, stepping = false, z = 1, manual = false, hlb = null, timer = null, lay = null, goalAuto = true;
+
+const cv = document.createElement('canvas').getContext('2d');
+const tw = (s,px,font) => { cv.font = px + 'px ' + (font || '"STIX Two Text","Cambria Math","Times New Roman",serif'); return cv.measureText(s).width; };
+const LIT = 'Literata,Georgia,serif';
+const fs = f => Motor.str(f,res.L);
+
+
+function renderErrors(){
+  const box = $('errs');
+  if (!res.errors.length){ box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = '<b>No pude interpretar ' + (res.errors.length === 1 ? 'una línea' : res.errors.length + ' líneas') + ':</b><ul>' +
+    res.errors.map(e => '<li>Línea ' + e.line + ', <q>' + esc(e.src) + '</q>: ' + esc(e.msg) + '</li>').join('') + '</ul>';
+}
+
+function renderAtoms(){
+  const tb = $('atoms').tBodies[0];
+  tb.innerHTML = res.atoms.length ? res.atoms.map((a,k) =>
+    '<tr><td class="lt">' + res.L[k] + '</td><td>' + esc(a.d) + '</td><td class="muted">' + [...a.used].map(r => 'R' + (r+1)).join(', ') + '</td></tr>').join('')
+    : '<tr><td colspan="3" class="muted">Aún no hay proposiciones.</td></tr>';
+}
+
+function hlSrc(r){
+  const segs = [];
+  for (const t of r.toks) if (t.op) segs.push({s:t.s,e:t.e,k:1,op:t.op});
+  for (const a of r.atoms) segs.push({s:a.s,e:a.e,k:0,l:res.L[a.id]});
+  segs.sort((x,y) => x.s - y.s);
+  let out = '', p = 0;
+  for (const g of segs){
+    out += esc(r.src.slice(p,g.s));
+    const txt = esc(r.src.slice(g.s,g.e));
+    out += g.k ? '<span class="kw" title="' + g.op + '">' + txt + '</span>' : '<span class="at">' + txt + '<sub class="fx">' + g.l + '</sub></span>';
+    p = g.e;
+  }
+  return out + esc(r.src.slice(p));
+}
+
+function renderRules(){
+  $('rules').innerHTML = res.rules.length ? res.rules.map((r,k) =>
+    '<li><p class="src">' + hlSrc(r) + '</p><p class="fx fm"><b>R' + (k+1) + ':</b>' + esc(fs(r.f)) + '</p></li>').join('')
+    : '<li class="muted" style="display:block;border:0">Escribe al menos una regla o un hecho.</li>';
+}
+
+const GAP = 26, DY1 = 40, DY2 = 74, PAD = 26;
+function layoutTree(){
+  const N = res.tab.nodes;
+  for (const n of N){
+    n.fs = fs(n.f);
+    n.fw = tw(n.fs,17);
+    n.jt = n.just.premise != null ? 'R' + (n.just.premise + 1) : n.just.from + ' ' + n.just.sym;
+    n.side = Math.max(tw(String(n.num),12.5,LIT) + 12, 20 + tw(n.jt,12.5,LIT) + 8);
+    n.bw = n.fw + 2 * n.side;
+  }
+  const wid = n => {
+    if (!n.kids.length) return n.sw = Math.max(n.bw,150);
+    const s = n.kids.reduce((a,k) => a + wid(k),0) + GAP * (n.kids.length - 1);
+    return n.sw = Math.max(n.bw,s);
+  };
+  const place = (n,x,y) => {
+    n.x = x; n.y = y;
+    if (n.kids.length === 1) place(n.kids[0],x,y + DY1);
+    else if (n.kids.length){
+      const tot = n.kids.reduce((a,k) => a + k.sw,0) + GAP * (n.kids.length - 1);
+      let c = x - tot / 2;
+      for (const k of n.kids){ place(k,c + k.sw / 2,y + DY2); c += k.sw + GAP; }
+    }
+  };
+  wid(N[0]); place(N[0],0,0);
+  let mn = Infinity, mx = -Infinity, my = 0;
+  for (const n of N){ const h = n.kids.length ? n.bw / 2 : Math.max(n.bw / 2,75); mn = Math.min(mn,n.x - h); mx = Math.max(mx,n.x + h); my = Math.max(my,n.y); }
+  const ox = PAD - mn, oy = PAD + 10;
+  for (const n of N){ n.x += ox; n.y += oy; }
+  lay = {W:Math.ceil(mx - mn + 2 * PAD),H:Math.ceil(my + oy + 72)};
+}
+
+function applyZoom(){
+  const s = $('tree');
+  if (!lay) return;
+  s.setAttribute('viewBox','0 0 ' + lay.W + ' ' + lay.H);
+  s.setAttribute('width',Math.round(lay.W * z));
+  s.setAttribute('height',Math.round(lay.H * z));
+  $('zv').textContent = Math.round(z * 100) + '%';
+}
+function fit(){
+  if (!lay) return;
+  const w = $('tbox').clientWidth - 12;
+  z = Math.max(.3,Math.min(1.2,w / lay.W));
+  manual = false; applyZoom();
+}
+
+function drawTree(){
+  const s = $('tree'), em = $('tempty');
+  if (!res.tab){
+    s.innerHTML = ''; s.setAttribute('width',0); s.setAttribute('height',0);
+    em.hidden = false;
+    em.textContent = res.errors.length ? 'Corrige las líneas marcadas para construir el árbol.' : 'Escribe tu base de conocimiento y presiona «Razonar».';
+    return;
+  }
+  em.hidden = true;
+  const {nodes,steps} = res.tab, last = steps.length - 1, st = steps[cur], L = res.L;
+  const vis = n => n.step <= cur;
+  const path = new Set(); let pc = 'var(--pru)';
+  if (hlb != null){ const b = res.tab.branches[hlb - 1]; if (b){ b.path.forEach(n => path.add(n.id)); pc = b.closed ? 'var(--car)' : 'var(--pru)'; } }
+  let e = '', t = '';
+  for (const n of nodes){
+    if (!vis(n)) continue;
+    for (const k of n.kids){
+      if (!vis(k)) continue;
+      const on = path.has(n.id) && path.has(k.id), br = n.kids.length > 1;
+      e += '<line x1="' + n.x + '" y1="' + (n.y + (br ? 13 : 11)) + '" x2="' + k.x + '" y2="' + (k.y - (br ? 20 : 17)) + '" stroke="' + (on ? pc : 'var(--edge)') + '" stroke-width="' + (on ? 2.4 : 1.3) + '" stroke-linecap="round"/>';
+    }
+    const mark = stepping || cur < last, app = n.applied && n.applied <= cur, isNew = mark && cur > 0 && n.step === cur, isAct = mark && st.kind === 'apply' && st.node === n.id;
+    let g = '';
+    if (isAct) g += '<rect x="' + (n.x - n.fw / 2 - 7) + '" y="' + (n.y - 14) + '" width="' + (n.fw + 14) + '" height="27" rx="5" fill="var(--hi)"/>';
+    else if (isNew) g += '<rect x="' + (n.x - n.fw / 2 - 7) + '" y="' + (n.y - 14) + '" width="' + (n.fw + 14) + '" height="27" rx="5" fill="var(--pru)" fill-opacity=".14"/>';
+    g += '<text class="nn" x="' + (n.x - n.fw / 2 - 10) + '" y="' + (n.y + 5) + '" text-anchor="end">' + n.num + '</text>';
+    g += '<text class="nf' + (app ? ' used' : '') + '" x="' + n.x + '" y="' + (n.y + 6) + '" text-anchor="middle">' + esc(n.fs) + '</text>';
+    if (app) g += '<text class="ck" x="' + (n.x + n.fw / 2 + 6) + '" y="' + (n.y + 5) + '">✓</text>';
+    g += '<text class="nj" x="' + (n.x + n.fw / 2 + 22) + '" y="' + (n.y + 5) + '">' + esc(n.jt) + '</text>';
+    if (!n.kids.some(vis)){
+      if (n.closed && n.closed.step <= cur){
+        const a = L[n.closed.atom];
+        g += '<g class="lm" data-b="' + n.branch + '"><text class="xm" x="' + n.x + '" y="' + (n.y + 38) + '" text-anchor="middle">✕</text><text class="ml car" x="' + n.x + '" y="' + (n.y + 57) + '" text-anchor="middle">rama ' + n.branch + ': ' + a + ' y ¬' + a + '</text></g>';
+      } else if (cur === last && !n.closed){
+        g += '<g class="lm" data-b="' + n.branch + '"><text class="om" x="' + n.x + '" y="' + (n.y + 38) + '" text-anchor="middle">○</text><text class="ml pru" x="' + n.x + '" y="' + (n.y + 57) + '" text-anchor="middle">rama ' + n.branch + ': abierta</text></g>';
+      }
+    }
+    t += '<g' + (isNew ? ' class="nw"' : '') + '>' + g + '</g>';
+  }
+  s.innerHTML = e + t;
+  applyZoom();
+}
+
+function seqTxt(seq){ return seq.map(f => '<span class="fx">' + esc(fs(f)) + '</span>').join(' y '); }
+function renderSteps(){
+  const p = $('steptxt'), tab = res.tab;
+  ['s0','sp','pl','sn','se','zo','zi','zf'].forEach(id => { $(id).disabled = !tab; });
+  if (!tab){ p.innerHTML = ''; $('pos').textContent = ''; return; }
+  const last = tab.steps.length - 1, st = tab.steps[cur], N = tab.nodes, L = res.L;
+  $('pos').textContent = 'Paso ' + cur + ' de ' + last;
+  $('s0').disabled = $('sp').disabled = cur === 0;
+  $('sn').disabled = $('se').disabled = cur === last;
+  $('pl').disabled = last === 0;
+  let h = '';
+  if (st.kind === 'start'){
+    h = '<b>Paso 0.</b> Se parte suponiendo que todas las reglas son verdaderas: R1' + (res.rules.length > 1 ? ' a R' + res.rules.length : '') + ' se escriben como tronco del árbol.';
+  } else {
+    const n = N[st.node], r = st.rule;
+    h = '<b>Paso ' + cur + '.</b> Regla ' + r.sym + ' (' + r.name.toLowerCase() + ') sobre la fórmula ' + n.num + ': <span class="fx">' + esc(fs(n.f)) + '</span>. ';
+    const donde = st.nb > 1 ? 'en cada una de las ' + st.nb + ' ramas abiertas que pasan por ella' : 'en la rama abierta';
+    if (r.type === 'a') h += 'No ramifica: se escribe ' + seqTxt(r.out[0]) + ' ' + donde + '.';
+    else h += 'Ramifica ' + donde + ': a la izquierda ' + seqTxt(r.out[0]) + ', a la derecha ' + seqTxt(r.out[1]) + '.';
+  }
+  for (const id of st.closed){ const c = N[id].closed, a = L[c.atom]; h += ' Se cierra la rama ' + N[id].branch + ' porque tiene <span class="fx">' + a + '</span> y <span class="fx">¬' + a + '</span> ✕.'; }
+  if (cur === last){
+    const open = tab.branches.filter(b => !b.closed).length;
+    h += tab.aborted ? ' El árbol se detuvo por ser demasiado grande.' : ' Ya solo quedan letras o letras negadas: el árbol está terminado' + (open ? ' con ' + open + ' rama' + (open > 1 ? 's abiertas.' : ' abierta.') : ' y todas sus ramas están cerradas.');
+  }
+  p.innerHTML = h;
+}
+
+const VAL = v => v === true ? '<span class="V">V</span>' : v === false ? '<span class="F">F</span>' : '<span class="muted">–</span>';
+function frase(b){
+  const parts = [], free = [];
+  res.atoms.forEach((a,k) => { if (b.val[k] === true) parts.push(a.d); else if (b.val[k] === false) parts.push('no ' + a.d); else free.push(res.L[k]); });
+  let s = '';
+  if (parts.length){
+    const lastp = parts[parts.length - 1];
+    s = parts.length > 1 ? parts.slice(0,-1).join(', ') + (/^(i|hi)(?!e)/i.test(lastp) ? ' e ' : ' y ') + lastp : lastp;
+    s = s.charAt(0).toUpperCase() + s.slice(1) + '.';
+  }
+  if (free.length) s += ' ' + (free.length > 1 ? 'Los átomos ' + free.join(', ') + ' pueden' : 'El átomo ' + free[0] + ' puede') + ' ser V o F.';
+  return s;
+}
+
+function renderResult(){
+  const box = $('result');
+  if (!res.tab){ box.innerHTML = ''; return; }
+  const tab = res.tab, B = tab.branches, open = B.filter(b => !b.closed), nc = B.length - open.length, L = res.L;
+  let h = open.length
+    ? '<h2 class="ok">Las reglas se pueden cumplir todas a la vez</h2><p>La base de conocimiento es <b>consistente</b>. Cada rama abierta es una asignación de valores que hace verdaderas todas las reglas.</p>'
+    : '<h2 class="bad">La base de conocimiento es inconsistente</h2><p>Todas las ramas se cierran: no existe ninguna asignación de valores que haga verdaderas todas las reglas al mismo tiempo.</p>';
+  if (tab.aborted) h += '<p class="warn">El árbol pasó de 3000 nodos y se detuvo; el resultado puede estar incompleto.</p>';
+  h += '<div class="figs"><div class="fig1"><b>' + B.length + '</b><span>' + (B.length === 1 ? 'rama' : 'ramas') + '</span></div><div class="fig1 c"><b>' + nc + '</b><span>' + (nc === 1 ? 'cerrada' : 'cerradas') + '</span></div><div class="fig1 o"><b>' + open.length + '</b><span>' + (open.length === 1 ? 'abierta' : 'abiertas') + '</span></div></div>';
+  h += '<div class="scroll"><table class="bt"><thead><tr><th>Rama</th><th>Estado</th>' + L.map(l => '<th class="fx">' + l + '</th>').join('') + '</tr></thead><tbody>' +
+    B.map(b => {
+      const on = hlb === b.n ? ' class="on"' : '';
+      if (b.closed){ const a = L[b.closed.atom]; return '<tr data-b="' + b.n + '"' + on + '><td>' + b.n + '</td><td class="st-c">✕ cerrada (<span class="fx">' + a + '</span> y <span class="fx">¬' + a + '</span>)</td>' + L.map(() => '<td class="muted">·</td>').join('') + '</tr>'; }
+      return '<tr data-b="' + b.n + '"' + on + '><td>' + b.n + '</td><td class="st-o">○ abierta</td>' + L.map((_,k) => '<td>' + VAL(b.val[k]) + '</td>').join('') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+  if (open.length){
+    const seen = new Map();
+    h += '<h3>Condiciones en las que se cumplen todas las reglas</h3><ul class="models">' + open.map(b => {
+      const k = JSON.stringify(L.map((_,i) => b.val[i]));
+      const asg = L.map((l,i) => b.val[i] === undefined ? null : l + ' = ' + (b.val[i] ? 'V' : 'F')).filter(Boolean).join(', ');
+      if (seen.has(k)) return '<li><b>Rama ' + b.n + ':</b> la misma asignación que la rama ' + seen.get(k) + '.</li>';
+      seen.set(k,b.n);
+      return '<li><b>Rama ' + b.n + ':</b> <span class="fx">' + asg + '</span><br>' + esc(frase(b)) + '</li>';
+    }).join('') + '</ul>';
+  }
+  const tt = res.tt;
+  if (tt){
+    const ok = (tt.c > 0) === (open.length > 0);
+    h += '<p class="chk">Comprobación con tabla de verdad: ' + tt.c + ' de ' + tt.tot + ' combinaciones de valores hacen verdaderas todas las reglas; ' + (ok ? 'coincide con el árbol.' : '<span class="warn">no coincide con el árbol.</span>') + '</p>';
+  } else h += '<p class="chk">Hay más de 16 átomos, así que se omite la comprobación con tabla de verdad.</p>';
+  h += '<div class="row"><button class="btn" id="sayT" type="button">Leer en voz</button><button class="btn" id="cp" type="button">Copiar resumen</button><span class="muted" id="cpm" style="font-size:14px"></span></div>';
+  box.innerHTML = h;
+}
+
+function renderRef(){
+  const used = {};
+  if (res && res.tab) for (const s of res.tab.steps) if (s.rule) used[s.rule.sym] = (used[s.rule.sym] || 0) + 1;
+  const card = r => {
+    const n = r.out.length, u = used[r.s] || 0;
+    const lines = n === 1 ? '<line x1="50" y1="2" x2="50" y2="20"/>' : '<line x1="50" y1="2" x2="25" y2="20"/><line x1="50" y1="2" x2="75" y2="20"/>';
+    return '<div class="rc' + (u ? ' used' : '') + '"><div class="top fx">' + r.top + '</div><svg viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true">' + lines + '</svg><div class="bot fx" style="--n:' + n + '">' + r.out.map(c => '<div>' + c.join('<br>') + '</div>').join('') + '</div><p class="nm">' + r.n + (u ? ' · <b>usada ' + u + (u === 1 ? ' vez' : ' veces') + '</b>' : '') + '</p></div>';
+  };
+  $('ra').innerHTML = RULES.slice(0,4).map(card).join('');
+  $('rb').innerHTML = RULES.slice(4).map(card).join('');
+}
+
+
+function go(k){
+  if (!res || !res.tab) return;
+  stepping = true;
+  cur = Math.max(0,Math.min(res.tab.steps.length - 1,k));
+  drawTree(); renderSteps();
+}
+function stop(){ if (timer){ clearInterval(timer); timer = null; } $('pl').textContent = 'Reproducir'; }
+function play(){
+  if (timer){ stop(); return; }
+  const last = res.tab.steps.length - 1;
+  if (cur >= last) go(0);
+  $('pl').textContent = 'Pausar';
+  timer = setInterval(() => { if (cur >= res.tab.steps.length - 1){ stop(); return; } go(cur + 1); }, 1200);
+}
+function setHl(b){ hlb = b; drawTree(); document.querySelectorAll('.bt tbody tr').forEach(tr => tr.classList.toggle('on',+tr.dataset.b === hlb)); }
+
+
+const NOT = a => ({t:'not',a});
+const full = () => { const r = document.querySelector('input[name=modo]:checked'); return !r || r.value === 'full'; };
+const vv = v => v ? 'V' : 'F';
+const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+const lista = a => a.length > 1 ? a.slice(0,-1).join(', ') + (/^(i|hi)(?!e)/i.test(a[a.length-1]) ? ' e ' : ' y ') + a[a.length-1] : (a[0] || '');
+const litD = (id,v) => (v ? '' : 'no ') + res.atoms[id].d;
+const litS = (id,v) => (v ? '' : '¬') + res.L[id];
+const goalTxt = f => { const l = Motor.lit(Motor.nnf(f)); return l ? litD(l[0],l[1]) : fs(f); };
+const fSpeech = s => s.replace(/¬/g,'no ').replace(/∧/g,' y ').replace(/∨/g,' o ').replace(/↔/g,' si y solo si ').replace(/→/g,' implica ').replace(/[()]/g,'').replace(/\s+/g,' ').trim();
+
+function run(scroll){
+  stop();
+  const text = $('kb').value;
+  try { localStorage.setItem(STORE,text); } catch (e) {}
+  res = Motor.analizar(text);
+  hlb = null; stepping = false;
+  cur = res.tab ? res.tab.steps.length - 1 : 0;
+  computeFwd(); ensureGoal(); computeBwd();
+  render(true);
+  if (scroll && window.innerWidth <= 900) $('right').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function render(refit){
+  renderErrors(); renderAtoms(); renderRules();
+  if (res.tab){ layoutTree(); if (refit || !manual) fit(); }
+  drawTree(); renderSteps(); renderResult(); renderRef();
+  renderFwd(); renderGoalChips(); renderBwd();
+}
+function computeFwd(){ res.fw = res.tab ? Motor.forward(res.rules,res.atoms.length,full()) : null; }
+function defaultGoal(){
+  for (const r of res.rules){
+    const f = Motor.nnf(r.f);
+    if (f.t === 'imp'){ const l = Motor.lit(f.b); if (l) return '¿' + litD(l[0],l[1]) + '?'; }
+  }
+  return res.atoms.length ? '¿' + res.atoms[res.atoms.length - 1].d + '?' : '';
+}
+function ensureGoal(){
+  if (!res.tab) return;
+  const g = $('goal').value.trim();
+  let ok = false;
+  if (g){ try { Motor.parseGoal(g,res.atoms); ok = true; } catch (e) {} }
+  if (!g || (goalAuto && !ok)){ $('goal').value = defaultGoal(); goalAuto = true; }
+}
+function computeBwd(){
+  res.bw = null; res.goalErr = null;
+  if (!res.tab) return;
+  const g = $('goal').value.trim();
+  if (!g) return;
+  try { const f = Motor.parseGoal(g,res.atoms); res.bw = Object.assign(Motor.backward(res.rules,f,full()),{goal:f}); }
+  catch (e){ res.goalErr = e.message; }
+}
+
+// ---------- Hacia adelante ----------
+function natural(x){
+  const c = x.sets.map(([id,v]) => litD(id,v));
+  if (!x.used.length) return cap(lista(c));
+  return 'Como ' + lista(x.used.map(([id,v]) => litD(id,v))) + ', entonces ' + lista(c);
+}
+function contraTxt(c){
+  if (c.why === 'interna') return 'la regla exige a la vez ' + res.L[c.id] + ' y ¬' + res.L[c.id] + '.';
+  const ids = [...Motor.atomsOf(res.rules[c.rule].f)].filter(id => res.fw.K[id] !== undefined);
+  return 'con ' + ids.map(id => res.L[id] + ' = ' + vv(res.fw.K[id])).join(', ') + ' la regla ' + fs(res.rules[c.rule].f) + ' queda falsa.';
+}
+function renderFwd(){
+  const box = $('fwd');
+  if (!res.fw){ box.innerHTML = '<p class="muted">' + (res.errors.length ? 'Corrige las líneas marcadas para poder razonar.' : 'Escribe tu base de conocimiento y presiona «Razonar».') + '</p>'; return; }
+  const F = res.fw, L = res.L, A = res.atoms;
+  const facts = F.log.filter(x => x.pass === 0), fires = F.log.filter(x => x.pass > 0);
+  const nuevos = fires.reduce((a,x) => a + x.sets.length,0);
+  const unk = A.map((_,k) => k).filter(k => F.K[k] === undefined);
+  let h = '';
+  if (F.contra) h += '<p class="find bad">Contradicción en R' + (F.contra.rule + 1) + ': ' + esc(contraTxt(F.contra)) + ' La base de conocimiento es inconsistente.</p>';
+  else if (!facts.length) h += '<p class="find">No hay hechos de partida: escribe al menos uno, como «Es de día».</p>';
+  else if (!fires.length) h += '<p class="find">Con estos hechos no se dispara ninguna regla.</p>';
+  else {
+    const concl = fires.flatMap(x => x.sets.map(([id,v]) => litD(id,v)));
+    h += '<p class="find ok">' + (fires.length === 1 ? 'Se disparó 1 regla' : 'Se dispararon ' + fires.length + ' reglas') + ' y se ' + (nuevos === 1 ? 'concluyó' : 'concluyeron') + ': ' + esc(lista(concl)) + '.</p>';
+  }
+  h += '<h3>Hechos de partida</h3><ul class="facts">' + (facts.length ? facts.flatMap(x => x.sets.map(([id,v]) => '<li><b class="fx">' + L[id] + ' = ' + vv(v) + '</b>' + esc(litD(id,v)) + ' <span class="muted">R' + (x.rule + 1) + '</span></li>')).join('') : '<li class="muted">Ninguno</li>') + '</ul>';
+  h += '<h3>Orden en que se disparan las reglas</h3>';
+  h += fires.length ? '<ol class="fires">' + fires.map((x,k) =>
+    '<li><span class="badge">' + (k + 1) + '</span><div><p class="fl"><b>R' + (x.rule + 1) + '</b> se dispara porque ' +
+    (x.used.length ? x.used.map(([id,v]) => '<span class="fx">' + L[id] + '</span> es ' + vv(v)).join(' y ') : 'es una afirmación directa') +
+    ' → <span class="fx">' + x.sets.map(([id,v]) => L[id] + ' = ' + vv(v)).join(', ') + '</span></p><p class="muted">' + esc(natural(x)) + '. Vuelta ' + x.pass + ', ' + esc(x.kind) + '.</p></div></li>').join('') + '</ol>'
+    : '<p class="muted">Ninguna regla tiene su condición cumplida con lo que se sabe.</p>';
+  h += '<h3>Base de hechos al terminar</h3><div class="scroll"><table><thead><tr><th>Letra</th><th>Significado</th><th>Valor</th><th>Cómo se obtuvo</th></tr></thead><tbody>' +
+    A.map((a,k) => {
+      const i = F.by[k], x = i === undefined ? null : F.log[i];
+      const how = !x ? 'no se puede concluir' : x.pass === 0 ? 'hecho (R' + (x.rule + 1) + ')' : 'R' + (x.rule + 1) + ', disparo ' + (fires.indexOf(x) + 1);
+      return '<tr><td class="lt">' + L[k] + '</td><td>' + esc(a.d) + '</td><td>' + (F.K[k] === undefined ? '<span class="muted">?</span>' : '<span class="' + vv(F.K[k]) + '">' + vv(F.K[k]) + '</span>') + '</td><td class="muted">' + how + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  if (unk.length && !F.contra) h += '<p class="chk">Sin valor: ' + esc(lista(unk.map(k => A[k].d))) + '. Con estos hechos y reglas no se puede saber si son verdaderos o falsos.</p>';
+  box.innerHTML = h;
+}
+function fwdSpeech(){
+  const F = res && res.fw;
+  if (!F) return 'Primero escribe una base de conocimiento sin errores.';
+  const fires = F.log.filter(x => x.pass > 0);
+  let s = fires.length ? fires.map(x => 'La regla ' + (x.rule + 1) + ' se dispara: ' + natural(x).replace(/^C/,'c') + '.').join(' ') : 'Con estos hechos no se dispara ninguna regla.';
+  if (F.contra) return s + ' Encontré una contradicción en la regla ' + (F.contra.rule + 1) + '. La base de conocimiento es inconsistente.';
+  const unk = res.atoms.map((_,k) => k).filter(k => F.K[k] === undefined);
+  if (unk.length) s += ' No puedo concluir nada sobre: ' + lista(unk.map(k => res.atoms[k].d)) + '.';
+  return s;
+}
+
+// ---------- Hacia atrás ----------
+function renderGoalChips(){
+  $('gchips').innerHTML = res.tab ? res.atoms.map((a,k) => '<button class="chip" type="button" data-g="' + k + '">¿' + esc(a.d) + '?</button>').join('') : '';
+}
+function proofSteps(node,out,seen){
+  if (node.t === 'lit'){
+    const k = node.id + ':' + node.v;
+    if (seen.has(k)) return;
+    if (node.fact !== undefined) out.push({id:node.id,v:node.v,fact:node.fact});
+    else { proofSteps(node.via.sub,out,seen); out.push({id:node.id,v:node.v,p:node.via.p}); }
+    seen.add(k); return;
+  }
+  for (const c of node.kids) if (c.ok) proofSteps(c,out,seen);
+}
+function missing(node,out,facts){
+  if (node.t === 'lit'){
+    if (node.ok) return;
+    if (node.base && !facts.has(node.id + ':' + !node.v) && !out.some(m => m[0] === node.id && m[1] === node.v)) out.push([node.id,node.v]);
+    for (const t of node.tries) missing(t.sub,out,facts);
+    return;
+  }
+  for (const c of node.kids) missing(c,out,facts);
+}
+const kindTxt = p => p.kind === 'regla' ? '' : ', por ' + p.kind;
+function treeHTML(n){
+  if (n.t === 'lit'){
+    let h = '<li class="' + (n.ok ? 'ok' : 'no') + '"><span class="gl"><b class="fx">' + litS(n.id,n.v) + '</b>' + esc(litD(n.id,n.v)) + '</span> ';
+    if (n.fact !== undefined) h += '<span class="tag ok">✓ hecho (R' + (n.fact + 1) + ')</span>';
+    else if (n.ok) h += '<span class="tag ok">✓ por R' + (n.via.p.rule + 1) + '</span><ul><li class="rl">R' + (n.via.p.rule + 1) + ': <span class="fx">' + esc(fs(res.rules[n.via.p.rule].f)) + '</span>' + esc(kindTxt(n.via.p)) + '. Submeta: <span class="fx">' + esc(fs(n.via.p.prem)) + '</span><ul>' + treeHTML(n.via.sub) + '</ul></li></ul>';
+    else if (n.cycle) h += '<span class="tag no">✕ ciclo, se descarta</span>';
+    else if (n.limit) h += '<span class="tag no">✕ demasiado profundo</span>';
+    else if (n.base) h += '<span class="tag no">✕ no hay hecho ni regla que lo concluya</span>';
+    else h += '<span class="tag no">✕ ninguna regla lo logra</span><ul>' + n.tries.map(t => '<li class="rl">Intento con R' + (t.p.rule + 1) + ': <span class="fx">' + esc(fs(res.rules[t.p.rule].f)) + '</span>' + esc(kindTxt(t.p)) + '. Submeta: <span class="fx">' + esc(fs(t.p.prem)) + '</span><ul>' + treeHTML(t.sub) + '</ul></li>').join('') + '</ul>';
+    return h + '</li>';
+  }
+  return '<li class="' + (n.ok ? 'ok' : 'no') + '"><span class="gl">' + (n.t === 'y' ? 'Deben cumplirse todas: ' : 'Basta con una: ') + '<span class="fx">' + esc(fs(n.f)) + '</span></span> <span class="tag ' + (n.ok ? 'ok">✓' : 'no">✕') + '</span><ul>' + n.kids.map(treeHTML).join('') + '</ul></li>';
+}
+function renderBwd(){
+  const box = $('bwd');
+  if (!res.tab){ box.innerHTML = '<p class="muted">' + (res.errors.length ? 'Corrige las líneas marcadas para poder razonar.' : 'Escribe tu base de conocimiento primero.') + '</p>'; return; }
+  if (res.goalErr){ box.innerHTML = '<p class="err">' + esc(res.goalErr) + '</p>'; return; }
+  if (!res.bw){ box.innerHTML = '<p class="muted">Escribe una meta y presiona «Demostrar».</p>'; return; }
+  const B = res.bw, g = B.goal, ng = Motor.nnf(NOT(g));
+  let h = '';
+  if (B.tree.ok) h += '<p class="find ok">Sí: se puede demostrar que ' + esc(goalTxt(g)) + ' <span class="fx">(' + esc(fs(g)) + ')</span>.</p>';
+  else if (B.neg.ok) h += '<p class="find bad">No: se demuestra lo contrario, ' + esc(goalTxt(ng)) + ' <span class="fx">(' + esc(fs(ng)) + ')</span>.</p>';
+  else h += '<p class="find">No se puede demostrar que ' + esc(goalTxt(g)) + ' con lo que hay.</p>';
+  if (B.tree.ok && B.neg.ok) h += '<p class="warn">Ojo: también se puede demostrar lo contrario, así que la base de conocimiento es contradictoria.</p>';
+  const proof = B.tree.ok ? B.tree : B.neg.ok ? B.neg : null;
+  if (proof){
+    const st = []; proofSteps(proof,st,new Set());
+    h += '<h3>Cadena que lo justifica</h3><ol class="chain">' + st.map(s => s.fact !== undefined
+      ? '<li><b class="fx">' + litS(s.id,s.v) + '</b> ' + esc(litD(s.id,s.v)) + ': es un hecho (R' + (s.fact + 1) + ').</li>'
+      : '<li><b class="fx">' + litS(s.id,s.v) + '</b> ' + esc(litD(s.id,s.v)) + ': por R' + (s.p.rule + 1) + ' <span class="fx">(' + esc(fs(res.rules[s.p.rule].f)) + ')</span>' + esc(kindTxt(s.p)) + ', porque ya se cumple <span class="fx">' + esc(fs(s.p.prem)) + '</span>.</li>').join('') + '</ol>';
+  } else {
+    const m = []; missing(B.tree,m,new Set(B.facts));
+    if (m.length) h += '<h3>Faltaría saber</h3><ul class="facts">' + m.map(([id,v]) => '<li><b class="fx">' + litS(id,v) + '</b>' + esc(litD(id,v)) + '</li>').join('') + '</ul>';
+  }
+  h += '<h3>Árbol de metas y submetas</h3><ul class="pt">' + treeHTML(proof || B.tree) + '</ul>';
+  box.innerHTML = h;
+}
+function bwdSpeech(){
+  if (!res || !res.tab) return 'Primero escribe una base de conocimiento sin errores.';
+  if (res.goalErr) return res.goalErr;
+  const B = res.bw; if (!B) return 'Dime qué quieres demostrar.';
+  const g = B.goal;
+  if (B.tree.ok || B.neg.ok){
+    const st = []; proofSteps(B.tree.ok ? B.tree : B.neg,st,new Set());
+    const head = B.tree.ok ? 'Sí, se puede demostrar que ' + goalTxt(g) + '. ' : 'No. Se demuestra lo contrario: ' + goalTxt(Motor.nnf(NOT(g))) + '. ';
+    return head + st.map(s => s.fact !== undefined ? cap(litD(s.id,s.v)) + ' es un hecho.' : 'Por la regla ' + (s.p.rule + 1) + ', ' + litD(s.id,s.v) + '.').join(' ') + (B.tree.ok && B.neg.ok ? ' Pero también se demuestra lo contrario: la base de conocimiento es contradictoria.' : '');
+  }
+  const m = []; missing(B.tree,m,new Set(B.facts));
+  return 'No se puede demostrar que ' + goalTxt(g) + ' con lo que sé.' + (m.length ? ' Faltaría saber si ' + lista(m.map(([id,v]) => litD(id,v))) + '.' : '');
+}
+function prove(voice){
+  if (!res.tab){ computeBwd(); renderBwd(); if (voice) say(bwdSpeech()); return; }
+  try { localStorage.setItem(STORE_G,$('goal').value); } catch (e) {}
+  computeBwd(); renderBwd();
+  if (voice) say(bwdSpeech());
+}
+
+// ---------- Árbol (voz) ----------
+function tabSpeech(){
+  if (!res || !res.tab) return 'Primero escribe una base de conocimiento sin errores.';
+  const B = res.tab.branches, open = B.filter(b => !b.closed);
+  if (!open.length) return 'Construí el árbol semántico: sus ' + B.length + ' ramas se cierran, así que la base de conocimiento es inconsistente.';
+  const f = frase(open[0]);
+  return 'Construí el árbol semántico: tiene ' + B.length + ' ramas, ' + (B.length - open.length) + ' cerradas y ' + open.length + ' abiertas. La base es consistente. Las reglas se cumplen, por ejemplo, así: ' + f;
+}
+function rulesSpeech(){
+  if (!res || !res.rules.length) return 'No hay reglas todavía.';
+  return 'Tengo ' + res.rules.length + (res.rules.length === 1 ? ' regla. ' : ' reglas. ') + res.rules.map((r,k) => 'Regla ' + (k + 1) + ': ' + r.src + '.').join(' ');
+}
+const AYUDA = 'Con el botón de regla puedes dictar reglas como: si llueve entonces no voy a trabajar, o hechos como: es de día. Con el botón de pregunta di, por ejemplo: voy a trabajar. También puedes decir: qué puedo concluir, construir árbol, leer reglas, quitar la última regla o borrar todo.';
+
+// ---------- Voz: texto a voz ----------
+let ctts = null, cdict = null, voces = [];
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function cargaVoces(){ try { voces = window.speechSynthesis ? speechSynthesis.getVoices() : []; } catch (e) { voces = []; } }
+cargaVoces();
+try { if (window.speechSynthesis) speechSynthesis.onvoiceschanged = cargaVoces; } catch (e) {}
+function vozEs(){ return voces.find(v => /^es[-_]MX/i.test(v.lang)) || voces.find(v => /^es[-_](US|419)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang)) || null; }
+function say(text){
+  if (!text || !$('hablar').checked) return;
+  if (ctts){ ctts.speak(text.slice(0,2000),{language:'es'}).catch(() => browserSay(text)); return; }
+  browserSay(text);
+}
+function browserSay(text){
+  try {
+    if (!window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'es-MX'; const v = vozEs(); if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+function callar(){ try { if (ctts) ctts.stop(); } catch (e) {} try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {} }
+
+// ---------- Voz: dictado ----------
+let listening = null, rec = null, dictBuf = '', dictT = null;
+const heard = (html) => { $('heard').innerHTML = html; };
+function setListening(m){
+  listening = m;
+  document.querySelectorAll('.mic').forEach(b => {
+    const on = !!m && b.dataset.m === m;
+    b.classList.toggle('on',on);
+    const l = b.querySelector('.lbl');
+    if (!l.dataset.t) l.dataset.t = l.textContent;
+    l.textContent = on ? 'Escuchando… toca para terminar' : l.dataset.t;
+  });
+}
+function micClick(m){
+  if (listening){ stopListen(); return; }
+  callar();
+  if (cdict){
+    dictBuf = ''; setListening(m); heard('<span class="muted">Escuchando…</span>');
+    cdict.start().catch(err => { setListening(null); const c = err && (err.code || err.message); heard(c === 'not_granted' ? 'No diste permiso para el dictado; puedes seguir escribiendo.' : 'No se pudo iniciar el dictado.'); });
+    return;
+  }
+  if (!SR){ heard('Este navegador no tiene reconocimiento de voz. Abre la página en Chrome o Edge; mientras, puedes escribir y escuchar las respuestas.'); return; }
+  let fin = '';
+  try { rec = new SR(); } catch (e) { heard('No se pudo usar el micrófono en este navegador.'); return; }
+  rec.lang = 'es-MX'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  rec.onresult = e => {
+    let tmp = '';
+    for (let i = e.resultIndex; i < e.results.length; i++){ const r = e.results[i]; if (r.isFinal) fin += r[0].transcript; else tmp += r[0].transcript; }
+    heard('<q>' + esc((fin + ' ' + tmp).trim()) + '</q>');
+  };
+  rec.onerror = e => {
+    const msg = {'not-allowed':'No hay permiso para usar el micrófono. Actívalo desde el candado junto a la dirección de la página.','service-not-allowed':'Este navegador no permite el dictado aquí. Prueba en Chrome o Edge, en la página publicada.','no-speech':'No escuché nada. Intenta de nuevo.','audio-capture':'No se encontró un micrófono.','network':'El dictado necesita conexión a internet.','aborted':''}[e.error];
+    if (msg !== '') heard(msg || 'Error de voz: ' + esc(e.error));
+  };
+  rec.onend = () => { setListening(null); rec = null; if (fin.trim()) handleVoice(m,fin.trim()); };
+  try { rec.start(); setListening(m); heard('<span class="muted">Escuchando…</span>'); } catch (e) { heard('No se pudo iniciar el micrófono.'); }
+}
+function stopListen(){
+  if (cdict && listening){ clearTimeout(dictT); cdict.stop().catch(() => {}); return; }
+  if (rec){ try { rec.stop(); } catch (e) {} }
+}
+function initClaude(){
+  if (!window.claude || typeof window.claude.use !== 'function') return;
+  window.claude.use('tts').then(t => { if (t) ctts = t; }).catch(() => {});
+  window.claude.use('dictation').then(d => {
+    if (!d) return;
+    cdict = d;
+    d.onPartial(({text}) => { clearTimeout(dictT); heard('<q>' + esc((dictBuf + ' ' + text).trim()) + '</q>'); });
+    d.onFinal(({text}) => { dictBuf = (dictBuf + ' ' + text).trim(); heard('<q>' + esc(dictBuf) + '</q>'); clearTimeout(dictT); dictT = setTimeout(() => d.stop().catch(() => {}),1600); });
+    d.onState(({state}) => {
+      if (state === 'idle' && listening){ const m = listening, t = dictBuf.trim(); dictBuf = ''; setListening(null); if (t) handleVoice(m,t); }
+    });
+  }).catch(() => {});
+}
+
+function handleVoice(m,text){
+  const t = text.trim().replace(/\s+/g,' ');
+  const low = Motor.key(t);
+  heard('Escuché: <q>' + esc(t) + '</q>');
+  if (/^(borra|borrar|limpia|limpiar)( todo)?$/.test(low)){ $('kb').value = ''; run(); say('Listo, borré todas las reglas.'); return; }
+  if (/^(quita|quitar|borra|borrar|elimina|eliminar) (la )?ultima( regla)?$/.test(low)){
+    const ls = $('kb').value.split('\n'); while (ls.length && !ls[ls.length - 1].trim()) ls.pop(); const q = ls.pop();
+    $('kb').value = ls.join('\n'); run(); say(q ? 'Quité la última regla: ' + q + '.' : 'No había reglas.'); return;
+  }
+  if (/^(que (puedo|se puede|podemos) concluir|que se concluye|concluye|deduce|deducir|encadena(r|miento)?( hacia adelante)?|hacia adelante)$/.test(low)){ tab('adelante'); say(fwdSpeech()); return; }
+  if (/^((construir|construye|haz|hacer|muestra|mostrar|ver|dibuja|dibujar) (el )?arbol( semantico)?|arbol( semantico)?|es consistente)$/.test(low)){ tab('arbol'); say(tabSpeech()); return; }
+  if (/^(lee|leer|leeme|lees) (las |mis )?reglas$/.test(low)){ say(rulesSpeech()); return; }
+  if (/^ayuda$/.test(low)){ say(AYUDA); return; }
+  if (m === 'q' || /[¿?]/.test(t) || /^pregunta\b/.test(low)){
+    $('goal').value = t.replace(/^\s*pregunta:?\s*/i,''); goalAuto = false;
+    tab('atras'); prove(true); return;
+  }
+  const line = cap(t.replace(/[.。]+$/,''));
+  const kb = $('kb'), antes = kb.value;
+  kb.value = antes.replace(/\s+$/,'') + (antes.trim() ? '\n' : '') + line;
+  run();
+  const e = res.errors.find(x => x.src === line);
+  if (e){ kb.value = antes; run(); heard('No agregué <q>' + esc(line) + '</q>: ' + esc(e.msg)); say('No agregué esa regla. ' + e.msg); return; }
+  const r = res.rules[res.rules.length - 1];
+  say('Agregué la regla ' + res.rules.length + ': ' + line + '. Su fórmula es ' + fSpeech(fs(r.f)) + '.');
+}
+
+// ---------- Pestañas, resumen y eventos ----------
+const TABS = ['adelante','atras','arbol'];
+function tab(name){
+  if (!TABS.includes(name)) name = 'adelante';
+  for (const n of TABS){ $('p-' + n).hidden = n !== name; $('t-' + n).setAttribute('aria-selected',String(n === name)); }
+  $('modo').hidden = name === 'arbol';
+  if (name === 'arbol' && res && res.tab){ fit(); drawTree(); }
+  if (location.hash !== '#' + name){ try { history.replaceState(null,'','#' + name); } catch (e) {} }
+}
+function resumen(){
+  const L = res.L, out = ['MOTOR DE INFERENCIA','','Átomos:'];
+  res.atoms.forEach((a,k) => out.push('  ' + L[k] + ' = ' + a.d));
+  out.push('','Reglas:');
+  res.rules.forEach((r,k) => out.push('  R' + (k + 1) + ': ' + r.src + '   ⟹   ' + fs(r.f)));
+  if (res.fw){
+    out.push('','Encadenamiento hacia adelante (' + (full() ? 'completo' : 'solo modus ponens') + '):');
+    res.fw.log.forEach(x => out.push(x.pass === 0 ? '  Hecho R' + (x.rule + 1) + ': ' + x.sets.map(([id,v]) => L[id] + ' = ' + vv(v)).join(', ')
+      : '  R' + (x.rule + 1) + ' se dispara porque ' + (x.used.length ? x.used.map(([id,v]) => L[id] + ' es ' + vv(v)).join(' y ') : 'es una afirmación directa') + ' → ' + x.sets.map(([id,v]) => L[id] + ' = ' + vv(v)).join(', ')));
+    if (res.fw.contra) out.push('  Contradicción en R' + (res.fw.contra.rule + 1));
+  }
+  if (res.bw) out.push('','Encadenamiento hacia atrás, meta ' + fs(res.bw.goal) + ': ' + bwdSpeech());
+  if (res.tab){
+    const open = res.tab.branches.filter(b => !b.closed);
+    out.push('','Árbol semántico: base ' + (open.length ? 'CONSISTENTE' : 'INCONSISTENTE') + ' (' + res.tab.branches.length + ' ramas: ' + (res.tab.branches.length - open.length) + ' cerradas, ' + open.length + ' abiertas)');
+    res.tab.branches.forEach(b => {
+      if (b.closed){ const a = L[b.closed.atom]; out.push('  Rama ' + b.n + ': cerrada (' + a + ' y ¬' + a + ')'); }
+      else out.push('  Rama ' + b.n + ': abierta → ' + L.map((l,i) => l + ' = ' + (b.val[i] === undefined ? 'V o F' : b.val[i] ? 'V' : 'F')).join(', '));
+    });
+  }
+  return out.join('\n');
+}
+
+$('ej').innerHTML = EJ.map((e,k) => '<button class="chip" type="button" data-k="' + k + '">' + esc(e[0]) + '</button>').join('');
+$('ej').addEventListener('click',ev => { const b = ev.target.closest('[data-k]'); if (!b) return; const e = EJ[+b.dataset.k]; $('kb').value = e[1]; $('goal').value = e[2]; goalAuto = true; run(true); });
+$('go').addEventListener('click',() => run(true));
+$('clr').addEventListener('click',() => { $('kb').value = ''; $('kb').focus(); run(false); });
+$('kb').addEventListener('keydown',ev => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)){ ev.preventDefault(); run(true); } });
+$('s0').addEventListener('click',() => { stop(); go(0); });
+$('sp').addEventListener('click',() => { stop(); go(cur - 1); });
+$('sn').addEventListener('click',() => { stop(); go(cur + 1); });
+$('se').addEventListener('click',() => { stop(); go(Infinity); });
+$('pl').addEventListener('click',play);
+$('zi').addEventListener('click',() => { z = Math.min(3,z * 1.2); manual = true; applyZoom(); });
+$('zo').addEventListener('click',() => { z = Math.max(.2,z / 1.2); manual = true; applyZoom(); });
+$('zf').addEventListener('click',fit);
+$('tbox').addEventListener('keydown',ev => {
+  if (ev.key === 'ArrowRight'){ ev.preventDefault(); stop(); go(cur + 1); }
+  else if (ev.key === 'ArrowLeft'){ ev.preventDefault(); stop(); go(cur - 1); }
+});
+$('tree').addEventListener('click',ev => { const g = ev.target.closest('.lm'); if (g){ const b = +g.dataset.b; setHl(hlb === b ? null : b); } });
+$('result').addEventListener('click',ev => {
+  if (ev.target.id === 'cp'){
+    const m = $('cpm');
+    try { navigator.clipboard.writeText(resumen()).then(() => { m.textContent = 'Copiado.'; },() => { m.textContent = 'Tu navegador no permitió copiar.'; }); }
+    catch (e){ m.textContent = 'Tu navegador no permitió copiar.'; }
+    return;
+  }
+  if (ev.target.closest('#sayT')){ say(tabSpeech()); return; }
+  const tr = ev.target.closest('tr[data-b]'); if (tr){ const b = +tr.dataset.b; setHl(hlb === b ? null : b); }
+});
+$('result').addEventListener('mouseover',ev => { const tr = ev.target.closest('tr[data-b]'); if (tr && hlb !== +tr.dataset.b){ hlb = +tr.dataset.b; drawTree(); } });
+$('result').addEventListener('mouseleave',() => { const on = document.querySelector('.bt tr.on'); hlb = on ? +on.dataset.b : null; drawTree(); });
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click',() => tab(b.dataset.t)));
+document.querySelectorAll('input[name=modo]').forEach(r => r.addEventListener('change',() => { if (!res) return; computeFwd(); computeBwd(); renderFwd(); renderBwd(); }));
+document.querySelectorAll('.say').forEach(b => b.addEventListener('click',() => say(b.dataset.s === 'f' ? fwdSpeech() : bwdSpeech())));
+document.querySelectorAll('.mic').forEach(b => b.addEventListener('click',() => micClick(b.dataset.m)));
+$('callar').addEventListener('click',callar);
+$('gform').addEventListener('submit',ev => { ev.preventDefault(); goalAuto = false; prove(false); });
+$('goal').addEventListener('input',() => { goalAuto = false; });
+$('gchips').addEventListener('click',ev => { const b = ev.target.closest('[data-g]'); if (!b) return; $('goal').value = '¿' + res.atoms[+b.dataset.g].d + '?'; goalAuto = false; prove(false); });
+window.addEventListener('hashchange',() => tab(location.hash.slice(1)));
+
+const treeObs = new ResizeObserver(() => { if (res && res.tab && !manual) fit(); });
+treeObs.observe($('tbox'));
+
+let saved = null, savedG = null;
+try { saved = localStorage.getItem(STORE); savedG = localStorage.getItem(STORE_G); } catch (e) {}
+$('kb').value = saved && saved.trim() ? saved : EJ[0][1];
+$('goal').value = saved && saved.trim() ? (savedG || '') : EJ[0][2];
+if (savedG) goalAuto = false;
+run(false);
+tab(location.hash.slice(1) || 'adelante');
+initClaude();
+if (!SR && !(window.claude && window.claude.use)) $('vozst').insertAdjacentHTML('beforeend',' <b>Este navegador no tiene dictado:</b> usa Chrome o Edge para hablar.');
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (res && res.tab){ layoutTree(); if (!manual) fit(); drawTree(); } });
+
+}
+</script>
+</body>
+</html>
