@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motor de inferencia lógica</title>
+<meta name="claude:search" content="Motor de inferencia que traduce reglas escritas en español a lógica proposicional y construye su árbol semántico paso a paso. Se escribe una base de conocimiento y se ven los átomos, las fórmulas, las ramas abiertas y cerradas y las asignaciones de valores que cumplen todas las reglas. Aspecto de lámina de libro de lógica, con tinta azul y roja. También llamado tableau semántico o árbol de verdad.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=STIX+Two+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning tool, exact as a textbook
+   IDEA a printed plate from a logic textbook: the semantic tree in ink, closures in red
+   PICTURE the semantic tree itself, large, built step by step with its branches
+   COLOUR white paper, ink #10131a, prussian #0b4f8a for open branches and header, carmine #c1121f for closed
+   TYPE Literata for text, STIX Two Text for formulas
+   LAYOUT laptop: input and formalization left, tree and result right; phone: title, tree, result, input */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaef);--mute:light-dark(#596070,#9ba2b1);--rule:light-dark(#e2e4e9,#272c36);--edge:light-dark(#8f96a3,#5f6775);--car:light-dark(#c1121f,#ff6b72);--pru:light-dark(#0b4f8a,#7cb9f2);--head:light-dark(#0b4f8a,#0c2a47);--hi:light-dark(#ffe27a,#6b5714);--card:light-dark(#ffffff,#141820)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Literata,Georgia,"Times New Roman",serif;overflow-x:clip}
+.fx{font-family:"STIX Two Text","Cambria Math","Times New Roman",serif}
+.band{padding-block:clamp(24px,3.5vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:600;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0}
+h2{font-size:24px}h3{font-size:18px}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,textarea:focus-visible,#tbox:focus-visible{outline:3px solid var(--pru);outline-offset:2px}
+.scroll{overflow-x:auto}
+.muted{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--head);color:#fff}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:end}
+header h1{font-size:clamp(32px,4.4vw,48px)}
+header .lead{margin-top:10px;max-width:60ch;color:#dfe9f5;font-size:17px}
+.conns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;list-style:none;margin:0;padding:0}
+.conns li{display:flex;align-items:baseline;gap:8px;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:15px;white-space:nowrap}
+.conns b{font-family:"STIX Two Text",serif;font-size:19px;font-weight:600;line-height:1}
+@media(max-width:760px){header .wrap{grid-template-columns:minmax(0,1fr)}.conns{justify-content:flex-start}}
+</style>
+<header class="band">
+  <div class="wrap">
+    <div>
+      <h1>Motor de inferencia</h1>
+      <p class="lead">Escribe tu base de conocimiento en español. El motor encuentra las proposiciones, las convierte en fórmulas y construye el árbol semántico para saber cuándo se cumplen todas las reglas.</p>
+    </div>
+    <ul class="conns" aria-label="Conectivos reconocidos">
+      <li>y <b>∧</b></li><li>o <b>∨</b></li><li>no <b>¬</b></li><li>si… entonces <b>→</b></li><li>si y solo si <b>↔</b></li>
+    </ul>
+  </div>
+</header>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(300px,400px) minmax(0,1fr);gap:clamp(20px,3vw,36px);align-items:start}
+.col{display:grid;gap:26px}
+.blk{display:grid;gap:10px}
+label.h{font-weight:600;font-size:18px}
+textarea{width:100%;min-height:200px;resize:vertical;font:16px/1.6 Literata,Georgia,serif;color:var(--ink);background:var(--card);border:1.5px solid var(--edge);border-radius:8px;padding:12px 14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--rule);background:var(--card);border-radius:999px;padding:7px 12px;font-size:14px;min-height:36px}
+.chip:hover{border-color:var(--pru);color:var(--pru)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{min-height:44px;padding:0 18px;border-radius:8px;border:1.5px solid var(--edge);background:var(--card);font-weight:600}
+.btn.pri{background:var(--pru);border-color:var(--pru);color:var(--bg)}
+.btn:hover{filter:brightness(1.08)}
+.kbd{font-size:13px}
+.tips{margin:0;padding-left:18px;font-size:14.5px;color:var(--mute);display:grid;gap:3px}
+.tips b{color:var(--ink);font-weight:600}
+.err{border:1.5px solid var(--car);border-radius:8px;padding:10px 14px;color:var(--car);font-size:15px}
+.err ul{margin:6px 0 0;padding-left:18px}
+.err q{color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+td.lt{font-family:"STIX Two Text",serif;font-size:19px;font-weight:600;color:var(--pru);width:3em}
+.rules{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.rules li{display:grid;gap:4px;border-bottom:1px solid var(--rule);padding-bottom:12px}
+.src{font-size:15.5px}
+.src .kw{color:var(--pru);font-weight:600;border-bottom:1.5px solid var(--pru)}
+.src .at{background:color-mix(in srgb,var(--pru) 9%,transparent);border-radius:4px;padding:1px 3px}
+.src sub{color:var(--pru);font-weight:600;font-size:13px;margin-left:2px}
+.fm{font-size:19px}
+.fm b{font-family:Literata,Georgia,serif;font-size:15px;color:var(--mute);margin-right:4px}
+</style>
+
+<style>
+.card{border:1px solid var(--rule);border-radius:12px;background:var(--card);overflow:hidden}
+.thead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 16px;align-items:baseline;padding:14px 16px 10px;border-bottom:1px solid var(--rule)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--mute)}
+.legend b{font-family:"STIX Two Text",serif;font-size:16px}
+#tbox{position:relative;min-height:240px;max-height:72vh;overflow:auto;background-color:var(--card);background-image:radial-gradient(color-mix(in srgb,var(--edge) 38%,transparent) 1px,transparent 1.3px);background-size:18px 18px}
+#tree{display:block;margin:0 auto}
+#tree .nf{font:17px "STIX Two Text","Cambria Math","Times New Roman",serif;fill:var(--ink)}
+#tree .used{fill-opacity:.58}
+#tree .nn,#tree .nj,#tree .ml{font:12.5px Literata,Georgia,serif;fill:var(--mute)}
+#tree .ck{font:700 14px Literata,Georgia,serif;fill:var(--pru)}
+#tree .xm{font:700 22px "STIX Two Text",serif;fill:var(--car)}
+#tree .om{font:600 22px "STIX Two Text",serif;fill:var(--pru)}
+#tree .ml.car{fill:var(--car)}#tree .ml.pru{fill:var(--pru)}
+#tree .lm{cursor:pointer}
+#tree .nw{animation:fade .45s ease-out}
+@keyframes fade{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.empty{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--mute)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:12px 16px;border-top:1px solid var(--rule)}
+.ctl .row{gap:6px}
+.ib{display:inline-grid;place-items:center;min-width:44px;min-height:44px;border:1px solid var(--rule);background:var(--card);border-radius:8px;font-size:16px}
+.ib:hover{border-color:var(--pru)}
+.ib:disabled{opacity:.4;cursor:default}
+.pos{font-size:14px;color:var(--mute);white-space:nowrap;padding:0 6px}
+#steptxt{padding:0 16px 16px;font-size:15.5px;min-height:3.2em}
+#steptxt .fx{font-size:17px}
+</style>
+
+<style>
+.res{display:grid;gap:14px}
+.res h2{font-size:clamp(24px,2.6vw,30px)}
+.res h2.ok{color:var(--pru)}.res h2.bad{color:var(--car)}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.fig1{border-top:2px solid var(--ink);padding-top:6px}
+.fig1 b{display:block;font-size:30px;line-height:1.1;font-weight:600}
+.fig1.c b{color:var(--car)}.fig1.o b{color:var(--pru)}
+.fig1 span{font-size:14px;color:var(--mute)}
+.bt td,.bt th{text-align:center;white-space:nowrap}
+.bt td:nth-child(2),.bt th:nth-child(2){text-align:left}
+.bt tbody tr{cursor:pointer}
+.bt tbody tr:hover,.bt tbody tr.on{background:color-mix(in srgb,var(--pru) 8%,transparent)}
+.V{color:var(--pru);font-weight:700}.F{color:var(--car);font-weight:700}
+.st-c{color:var(--car)}.st-o{color:var(--pru);font-weight:600}
+.models{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.models li{border-left:3px solid var(--pru);padding:4px 0 4px 12px}
+.chk{font-size:14.5px;color:var(--mute)}
+.warn{color:var(--car);font-size:15px}
+</style>
+
+<main class="band">
+  <div class="wrap app">
+    <div class="col" id="left">
+      <section class="blk" aria-labelledby="lb">
+        <label class="h" id="lb" for="kb">Base de conocimiento</label>
+        <p class="muted" style="font-size:14.5px">Una regla o hecho por línea. Escribe la misma idea siempre con las mismas palabras.</p>
+        <textarea id="kb" spellcheck="false"></textarea>
+        <div class="row">
+          <button class="btn pri" id="go" type="button">Construir árbol</button>
+          <button class="btn" id="clr" type="button">Borrar</button>
+          <span class="muted kbd">o Ctrl + Enter</span>
+        </div>
+        <div id="errs" class="err" hidden></div>
+        <p class="muted" style="font-size:14px;margin-top:4px">Ejemplos para probar:</p>
+        <div class="chips" id="ej"></div>
+        <ul class="tips">
+          <li><b>Negación:</b> «no voy a trabajar» se lee ¬q, no como un átomo nuevo.</li>
+          <li><b>Condicional sin «entonces»:</b> «Si llueve, no salgo» o «Salgo si hace sol».</li>
+          <li><b>También entiende:</b> pero (∧), ni… ni, solo si, no es cierto que, es falso que.</li>
+          <li><b>Agrupar:</b> usa paréntesis, y [corchetes] para que una frase con «y» u «o» cuente como un solo átomo.</li>
+        </ul>
+      </section>
+
+      <section class="blk" aria-labelledby="ha">
+        <h2 id="ha">Tabla de átomos</h2>
+        <div class="scroll"><table id="atoms"><thead><tr><th>Letra</th><th>Significado</th><th>Aparece en</th></tr></thead><tbody></tbody></table></div>
+      </section>
+
+      <section class="blk" aria-labelledby="hr">
+        <h2 id="hr">Reglas y fórmulas</h2>
+        <ol class="rules" id="rules"></ol>
+      </section>
+    </div>
+
+    <div class="col" id="right">
+      <section class="card" aria-labelledby="ht">
+        <div class="thead">
+          <h2 id="ht">Árbol semántico</h2>
+          <div class="legend"><span><b style="color:var(--pru)">✓</b> fórmula aplicada</span><span><b style="color:var(--car)">✕</b> rama cerrada</span><span><b style="color:var(--pru)">○</b> rama abierta</span></div>
+        </div>
+        <div id="tbox" tabindex="0" aria-label="Árbol semántico; usa las flechas para avanzar o retroceder pasos"><svg id="tree" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Árbol semántico"></svg><div class="empty" id="tempty" hidden></div></div>
+        <div class="ctl">
+          <div class="row">
+            <button class="ib" id="s0" type="button" title="Primer paso" aria-label="Primer paso"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 3h2v10H3zM13 3v10L6 8z"/></svg></button>
+            <button class="ib" id="sp" type="button" title="Paso anterior" aria-label="Paso anterior"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M11 3v10L4 8z"/></svg></button>
+            <button class="ib" id="pl" type="button" style="padding:0 14px">Reproducir</button>
+            <button class="ib" id="sn" type="button" title="Paso siguiente" aria-label="Paso siguiente"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 3v10l7-5z"/></svg></button>
+            <button class="ib" id="se" type="button" title="Último paso" aria-label="Último paso"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M11 3h2v10h-2zM3 3v10l7-5z"/></svg></button>
+            <span class="pos" id="pos"></span>
+          </div>
+          <div class="row">
+            <button class="ib" id="zo" type="button" aria-label="Alejar">−</button>
+            <span class="pos" id="zv">100%</span>
+            <button class="ib" id="zi" type="button" aria-label="Acercar">+</button>
+            <button class="ib" id="zf" type="button" style="padding:0 12px">Ajustar</button>
+          </div>
+        </div>
+        <p id="steptxt" aria-live="polite"></p>
+      </section>
+
+      <section class="res" id="result" aria-live="polite"></section>
+    </div>
+  </div>
+</main>
+
+<style>
+.ref{border-top:1px solid var(--rule)}
+.ref .intro{max-width:70ch;margin-top:8px;color:var(--mute)}
+.rg{display:grid;gap:14px;margin-top:22px}
+.rg h3{display:flex;gap:10px;align-items:baseline}
+.rg h3 span{font-weight:400;font-size:15px;color:var(--mute);letter-spacing:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+@media(min-width:900px){#ra{grid-template-columns:repeat(4,minmax(0,1fr))}#rb{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.rc{border:1px solid var(--rule);border-radius:10px;padding:14px 12px 12px;background:var(--card);text-align:center;display:grid;gap:4px}
+.rc.used{border-color:var(--pru);box-shadow:inset 0 0 0 1px var(--pru)}
+.rc .top{font-size:19px}
+.rc svg{width:100%;height:22px;display:block}
+.rc svg line{stroke:var(--edge);stroke-width:1.4}
+.rc .bot{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));font-size:18px;line-height:1.35}
+.rc .nm{font-size:13.5px;color:var(--mute);margin-top:6px}
+.rc .nm b{color:var(--pru);font-weight:600}
+footer{border-top:1px solid var(--rule);font-size:14px;color:var(--mute)}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px}
+footer a{color:var(--pru)}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}#right{order:-1}}
+@media(max-width:600px){table{font-size:13.5px}th,td{padding:6px 5px}.figs b{font-size:24px}#tbox{min-height:200px}}
+</style>
+<section class="band ref" aria-labelledby="hx">
+  <div class="wrap">
+    <h2 id="hx">Reglas de expansión</h2>
+    <p class="intro">Se parte suponiendo que todas las reglas son verdaderas. Cada fórmula compuesta se desarrolla debajo de las ramas abiertas que pasan por ella y se marca con ✓. Primero se aplican las reglas que no ramifican. Una rama se cierra (✕) cuando tiene un átomo y su negación. El árbol termina cuando solo quedan letras o letras negadas. Las tarjetas resaltadas son las que usó el árbol actual.</p>
+    <div class="rg"><h3>No ramifican <span>se escriben una debajo de otra</span></h3><div class="cards" id="ra"></div></div>
+    <div class="rg"><h3>Ramifican <span>abren dos ramas</span></h3><div class="cards" id="rb"></div></div>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <span>Marco Antonio Palos López · Sistemas Expertos, Prof. José Ramón Navarro Márquez · Ingeniería en Mecatrónica, CETI Colomos</span>
+    <a href="https://www.youtube.com/watch?v=n_kJVVfACfQ&amp;list=PLsA8MQOz_v_dYuKqYemSOxi9yv750J2ku">Videos de referencia</a>
+  </div>
+</footer>
+
+<script>
+{
+// ==MOTOR== (sin dependencias del navegador)
+const Motor = (() => {
+  const T = {W:'W',AND:'AND',OR:'OR',NOT:'NOT',NOTC:'NOTC',NI:'NI',SI:'SI',THEN:'THEN',ONLY:'ONLY',IFF:'IFF',COMMA:'COMMA',LP:'LP',RP:'RP'};
+  const SYM = {AND:'∧',OR:'∨',NOT:'¬',NOTC:'¬',NI:'¬',SI:'→',THEN:'→',ONLY:'→',IFF:'↔'};
+  const PHR = [
+    ['si y solo si',T.IFF],['si y sólo si',T.IFF],['si y solamente si',T.IFF],
+    ['no es cierto que',T.NOTC],['no es verdad que',T.NOTC],['no es el caso que',T.NOTC],['es falso que',T.NOTC],['no ocurre que',T.NOTC],['no sucede que',T.NOTC],
+    ['solo si',T.ONLY],['sólo si',T.ONLY],['solamente si',T.ONLY],['implica que',T.THEN],['o bien',T.OR],
+    ['entonces',T.THEN],['implica',T.THEN],['sii',T.IFF],['si',T.SI],['y',T.AND],['e',T.AND],['pero',T.AND],['o',T.OR],['u',T.OR],['no',T.NOT],['ni',T.NI]
+  ].map(([p,t]) => [p.split(' '),t]).sort((a,b) => b[0].length - a[0].length);
+  const RE = /\[([^\]]*)\]|<->|<=>|↔|->|=>|→|∧|&|\^|∨|\||¬|~|[(),]|[\p{L}\p{N}_'’]+/gu;
+  const SYMT = {'<->':T.IFF,'<=>':T.IFF,'↔':T.IFF,'->':T.THEN,'=>':T.THEN,'→':T.THEN,'∧':T.AND,'&':T.AND,'^':T.AND,'∨':T.OR,'|':T.OR,'¬':T.NOT,'~':T.NOT,'(':T.LP,')':T.RP,',':T.COMMA};
+
+  function tokenize(src){
+    const raw = [];
+    for (const m of src.matchAll(RE)){
+      const s = m.index, e = s + m[0].length;
+      if (m[1] !== undefined){ const inner = m[1].trim(); if (inner) raw.push({t:T.W,text:inner,lit:true,s,e}); continue; }
+      if (SYMT[m[0]]) raw.push({t:SYMT[m[0]],text:m[0],s,e,sym:true});
+      else raw.push({t:T.W,text:m[0],low:m[0].toLowerCase(),s,e});
+    }
+    const out = [];
+    for (let i = 0; i < raw.length;){
+      let hit = null;
+      if (raw[i].low) for (const [ws,t] of PHR){
+        if (ws.every((w,k) => raw[i+k] && raw[i+k].low === w)){ hit = [ws.length,t]; break; }
+      }
+      if (hit){ const a = raw[i], b = raw[i+hit[0]-1]; out.push({t:hit[1],text:src.slice(a.s,b.e),s:a.s,e:b.e,kw:true}); i += hit[0]; }
+      else { out.push(raw[i]); i++; }
+    }
+    for (const t of out) if (SYM[t.t]) t.op = SYM[t.t];
+    return out;
+  }
+
+  function parse(toks){
+    let i = 0; const atoms = [];
+    const fail = m => { throw new Error(m); };
+    const plus = (st,...ts) => { const n = new Set(st); for (const t of ts) n.add(t); return n; };
+    const sig = st => { while (i < toks.length && toks[i].t === T.COMMA && !st.has(T.COMMA)) i++; return toks[i]; };
+    const is = (t,st) => { const k = sig(st); return !!k && k.t === t && !st.has(t); };
+    const N = a => ({t:'not',a}), B = (t,a,b) => ({t,a,b});
+    function iff(st){
+      if (is(T.NOTC,st)){ i++; return N(iff(st)); }
+      const s2 = plus(st,T.IFF); let L = imp(s2);
+      while (is(T.IFF,st)){ i++; L = B('iff',L,imp(s2)); }
+      return L;
+    }
+    function thenAhead(st){
+      let d = 0;
+      for (let j = i; j < toks.length; j++){
+        const t = toks[j].t;
+        if (t === T.LP) d++;
+        else if (t === T.RP){ if (!d) return false; d--; }
+        else if (!d){ if (t === T.THEN) return true; if (t === T.SI || (t !== T.COMMA && st.has(t))) return false; }
+      }
+      return false;
+    }
+    function imp(st){
+      if (is(T.NOTC,st)){ i++; return N(imp(st)); }
+      if (is(T.SI,st)){
+        const at = toks[i]; i++;
+        const ht = thenAhead(st);
+        const A = iff(plus(st,T.THEN,T.SI,...(ht ? [] : [T.COMMA])));
+        while (toks[i] && toks[i].t === T.COMMA) i++;
+        if (toks[i] && toks[i].t === T.THEN) i++;
+        const k = sig(st);
+        if (!k || st.has(k.t)) fail('Después de «' + at.text + ' …» falta la consecuencia: sepárala con una coma o con «entonces».');
+        return B('imp',A,imp(st));
+      }
+      const s2 = plus(st,T.THEN,T.SI,T.ONLY);
+      const L = or(s2);
+      if (is(T.THEN,st)){ i++; return B('imp',L,imp(st)); }
+      if (is(T.ONLY,st)){ i++; return B('imp',L,or(s2)); }
+      if (is(T.SI,st)){ i++; return B('imp',or(s2),L); }
+      return L;
+    }
+    function or(st){ const s2 = plus(st,T.OR); let L = and(s2); while (is(T.OR,st)){ i++; L = B('or',L,and(s2)); } return L; }
+    function and(st){
+      const s2 = plus(st,T.AND,T.NI); let L = un(s2);
+      for (;;){
+        if (is(T.AND,st)){ i++; L = B('and',L,un(s2)); }
+        else if (is(T.NI,st)){ i++; L = B('and',L,N(un(s2))); }
+        else break;
+      }
+      return L;
+    }
+    function un(st){
+      const k = sig(st);
+      if (!k) fail('La frase termina antes de tiempo: falta una proposición al final.');
+      if (k.t === T.NOT || k.t === T.NI){ i++; return N(un(st)); }
+      if (k.t === T.NOTC){ i++; return N(iff(new Set([...st].filter(t => t !== T.AND && t !== T.OR && t !== T.NI)))); }
+      if (k.t === T.LP){
+        i++; const e = iff(new Set([T.RP]));
+        if (!toks[i] || toks[i].t !== T.RP) fail('Falta cerrar un paréntesis «)».');
+        i++; return e;
+      }
+      if (k.t === T.W){
+        const ws = [];
+        while (i < toks.length && toks[i].t === T.W){ ws.push(toks[i]); i++; }
+        const a = {t:'atom',name:ws.map(w => w.text).join(' '),s:ws[0].s,e:ws[ws.length-1].e};
+        atoms.push(a); return a;
+      }
+      if (k.t === T.RP) fail('Sobra un paréntesis «)».');
+      fail('Falta una proposición antes de «' + k.text + '».');
+    }
+    const f = iff(new Set());
+    while (i < toks.length && toks[i].t === T.COMMA) i++;
+    if (i < toks.length){
+      const k = toks[i];
+      if (k.t === T.RP) fail('Sobra un paréntesis «)».');
+      if (k.t === T.W){ const rest = toks.slice(i).map(t => t.text).join(' '); fail('Falta un conector (y, o, si… entonces…) antes de «' + (rest.length > 40 ? rest.slice(0,40) + '…' : rest) + '».'); }
+      fail('No esperaba «' + k.text + '» en esta posición.');
+    }
+    return {f,atoms};
+  }
+
+  const key = s => s.toLowerCase().normalize('NFD').replace(/ñ/g,'ñ').replace(/[̀-ͯ]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const LET = 'pqrstuwxyzabcdefghijklmno'.split('');
+  const letter = k => k < LET.length ? LET[k] : LET[k % LET.length] + String(Math.floor(k / LET.length)).replace(/\d/g, d => '₀₁₂₃₄₅₆₇₈₉'[d]);
+  const OPS = {and:'∧',or:'∨',imp:'→',iff:'↔'};
+  function str(f,L){
+    if (f.t === 'atom') return L[f.id];
+    if (f.t === 'not') return '¬' + (f.a.t === 'atom' || f.a.t === 'not' ? str(f.a,L) : '(' + str(f.a,L) + ')');
+    const w = (c,left) => (c.t === 'atom' || c.t === 'not' || (left && c.t === f.t && (f.t === 'and' || f.t === 'or'))) ? str(c,L) : '(' + str(c,L) + ')';
+    return w(f.a,true) + ' ' + OPS[f.t] + ' ' + w(f.b,false);
+  }
+
+  function splitLines(text){
+    const out = [];
+    text.split(/\r?\n/).forEach((ln,idx) => {
+      const s = ln.trim(); if (!s || /^(#|\/\/)/.test(s)) return;
+      const q = [...s.matchAll(/[«“"]([^«»“”"]+)[»”"]/g)].map(m => m[1]);
+      const parts = q.length ? q : s.split(/;|\.(?=\s|$)/);
+      for (let p of parts){
+        p = p.replace(/^\s*(?:R\s*\d+\s*[:.)\-]|\d+\s*[.):\-]|[-•*·])\s*/i,'').trim().replace(/[.;:]+$/,'').trim();
+        if (p) out.push({src:p,line:idx+1});
+      }
+    });
+    return out;
+  }
+
+  const n_ = x => ({t:'not',a:x});
+  function expand(f){
+    switch (f.t){
+      case 'and': return {sym:'∧',name:'Conjunción',type:'a',out:[[f.a,f.b]]};
+      case 'or':  return {sym:'∨',name:'Disyunción',type:'b',out:[[f.a],[f.b]]};
+      case 'imp': return {sym:'→',name:'Condicional',type:'b',out:[[n_(f.a)],[f.b]]};
+      case 'iff': return {sym:'↔',name:'Bicondicional',type:'b',out:[[f.a,f.b],[n_(f.a),n_(f.b)]]};
+      case 'not': { const g = f.a; switch (g.t){
+        case 'not': return {sym:'¬¬',name:'Doble negación',type:'a',out:[[g.a]]};
+        case 'and': return {sym:'¬∧',name:'Negación de la conjunción',type:'b',out:[[n_(g.a)],[n_(g.b)]]};
+        case 'or':  return {sym:'¬∨',name:'Negación de la disyunción',type:'a',out:[[n_(g.a),n_(g.b)]]};
+        case 'imp': return {sym:'¬→',name:'Negación del condicional',type:'a',out:[[g.a,n_(g.b)]]};
+        case 'iff': return {sym:'¬↔',name:'Negación del bicondicional',type:'b',out:[[g.a,n_(g.b)],[n_(g.a),g.b]]};
+      }}
+    }
+    return null;
+  }
+  const isLit = f => f.t === 'atom' || (f.t === 'not' && f.a.t === 'atom');
+
+  function tableau(rules,max){
+    max = max || 3000;
+    const nodes = [], steps = [];
+    const mk = (f,par,just,step) => { const n = {id:nodes.length,num:nodes.length+1,f,parent:par,kids:[],just,step,applied:0,closed:null}; nodes.push(n); if (par) par.kids.push(n); return n; };
+    let p = null; rules.forEach((r,k) => { p = mk(r.f,p,{premise:k},0); });
+    const closeIf = (leaf,step) => {
+      const path = []; for (let n = leaf; n; n = n.parent) path.push(n);
+      for (let j = 0; j < path.length; j++){
+        const a = path[j]; if (!isLit(a.f)) continue;
+        const pos = a.f.t === 'atom', id = pos ? a.f.id : a.f.a.id;
+        for (let k = j+1; k < path.length; k++){
+          const b = path[k]; if (!isLit(b.f)) continue;
+          const bp = b.f.t === 'atom', id2 = bp ? b.f.id : b.f.a.id;
+          if (id2 === id && bp !== pos){ leaf.closed = {step,atom:id,a:b.id,b:a.id}; return true; }
+        }
+      }
+      return false;
+    };
+    const s0 = {kind:'start',added:nodes.map(n => n.id),closed:[]};
+    if (closeIf(p,0)) s0.closed.push(p.id);
+    steps.push(s0);
+    let aborted = false;
+    for (let k = 1;; k++){
+      const open = nodes.filter(n => !n.kids.length && !n.closed);
+      let best = null, br = Infinity;
+      for (const L of open) for (let n = L; n; n = n.parent){
+        if (n.applied || isLit(n.f)) continue;
+        const r = (expand(n.f).type === 'b' ? 1e7 : 0) + n.id;
+        if (r < br){ br = r; best = n; }
+      }
+      if (!best) break;
+      if (nodes.length > max){ aborted = true; break; }
+      const rule = expand(best.f);
+      const below = open.filter(L => { for (let n = L; n; n = n.parent) if (n === best) return true; return false; });
+      const added = [], ends = [];
+      for (const L of below) for (const seq of rule.out){
+        let q = L;
+        for (const f of seq){ q = mk(f,q,{from:best.num,sym:rule.sym},k); added.push(q.id); }
+        ends.push(q);
+      }
+      best.applied = k;
+      const closed = ends.filter(e => closeIf(e,k)).map(e => e.id);
+      steps.push({kind:'apply',node:best.id,rule,added,closed,nb:below.length});
+    }
+    const leaves = [];
+    (function dfs(n){ if (!n.kids.length){ leaves.push(n); return; } n.kids.forEach(dfs); })(nodes[0]);
+    leaves.forEach((l,k) => { l.branch = k+1; });
+    const branches = leaves.map(l => {
+      const path = []; for (let n = l; n; n = n.parent) path.unshift(n);
+      const val = {};
+      for (const n of path){ if (n.f.t === 'atom') val[n.f.id] = true; else if (n.f.t === 'not' && n.f.a.t === 'atom') val[n.f.a.id] = false; }
+      return {n:l.branch,leaf:l,closed:l.closed,val,path};
+    });
+    return {nodes,steps,branches,aborted};
+  }
+
+  function ev(f,v){
+    switch (f.t){
+      case 'atom': return v[f.id];
+      case 'not': return !ev(f.a,v);
+      case 'and': return ev(f.a,v) && ev(f.b,v);
+      case 'or': return ev(f.a,v) || ev(f.b,v);
+      case 'imp': return !ev(f.a,v) || ev(f.b,v);
+      case 'iff': return ev(f.a,v) === ev(f.b,v);
+    }
+  }
+  function tabla(rules,n){
+    if (n > 16) return null;
+    const tot = 2 ** n, v = new Array(n), models = []; let c = 0;
+    for (let m = 0; m < tot; m++){
+      for (let k = 0; k < n; k++) v[k] = !((m >> (n-1-k)) & 1);
+      if (rules.every(r => ev(r.f,v))){ c++; if (models.length < 32) models.push(v.slice()); }
+    }
+    return {c,tot,models};
+  }
+
+  function analizar(text){
+    const items = splitLines(text), rules = [], errors = [];
+    for (const it of items){
+      try {
+        const toks = tokenize(it.src); if (!toks.length) continue;
+        const r = parse(toks);
+        rules.push({src:it.src,line:it.line,toks,f:r.f,atoms:r.atoms});
+      } catch (e){ errors.push({src:it.src,line:it.line,msg:e.message}); }
+    }
+    const atoms = [], idx = new Map();
+    rules.forEach((r,ri) => r.atoms.forEach(a => {
+      const k = key(a.name) || a.name;
+      if (!idx.has(k)){
+        let d = a.name;
+        if (a.s === 0 && /^\p{Lu}\p{Ll}/u.test(d)) d = d.charAt(0).toLowerCase() + d.slice(1);
+        idx.set(k,atoms.length); atoms.push({d,k,used:new Set()});
+      }
+      a.id = idx.get(k); atoms[a.id].used.add(ri);
+    }));
+    const L = atoms.map((_,k) => letter(k));
+    if (errors.length || !rules.length) return {errors,rules,atoms,L};
+    const tab = tableau(rules);
+    const tt = tabla(rules,atoms.length);
+    return {errors,rules,atoms,L,tab,tt};
+  }
+
+  return {analizar,str,tokenize,parse,expand,ev};
+})();
+// ==FIN MOTOR==
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const EJ = [
+  ['Ejemplo del video','Si es de día, entonces voy a trabajar\nSi llueve, entonces no voy a trabajar\nEs de día'],
+  ['Base inconsistente','Si estudio, entonces apruebo\nEstudio\nNo apruebo'],
+  ['Bicondicional','Voy a la fiesta si y solo si termino la tarea\nTermino la tarea o estoy cansado\nNo estoy cansado'],
+  ['Negaciones','No es cierto que llueve y nieva\nEs falso que si hace frío entonces nieva\nNo es cierto que no llueve\nNo es cierto que graniza o hay tormenta\nNieva o hace viento'],
+  ['Paréntesis y corchetes','Si (llueve o hace frío), entonces me quedo en casa\nNo me quedo en casa\nLlueve o salgo con [Ana y Luis]']
+];
+const RULES = [
+  {s:'∧',n:'Conjunción',top:'A ∧ B',out:[['A','B']]},
+  {s:'¬∨',n:'Negación de la disyunción',top:'¬(A ∨ B)',out:[['¬A','¬B']]},
+  {s:'¬→',n:'Negación del condicional',top:'¬(A → B)',out:[['A','¬B']]},
+  {s:'¬¬',n:'Doble negación',top:'¬¬A',out:[['A']]},
+  {s:'∨',n:'Disyunción',top:'A ∨ B',out:[['A'],['B']]},
+  {s:'→',n:'Condicional',top:'A → B',out:[['¬A'],['B']]},
+  {s:'↔',n:'Bicondicional',top:'A ↔ B',out:[['A','B'],['¬A','¬B']]},
+  {s:'¬∧',n:'Negación de la conjunción',top:'¬(A ∧ B)',out:[['¬A'],['¬B']]},
+  {s:'¬↔',n:'Negación del bicondicional',top:'¬(A ↔ B)',out:[['A','¬B'],['¬A','B']]}
+];
+const STORE = 'motor-inferencia-texto';
+let res = null, cur = 0, stepping = false, z = 1, manual = false, hlb = null, timer = null, lay = null;
+
+const cv = document.createElement('canvas').getContext('2d');
+const tw = (s,px,font) => { cv.font = px + 'px ' + (font || '"STIX Two Text","Cambria Math","Times New Roman",serif'); return cv.measureText(s).width; };
+const LIT = 'Literata,Georgia,serif';
+const fs = f => Motor.str(f,res.L);
+
+function run(scroll){
+  stop();
+  const text = $('kb').value;
+  try { localStorage.setItem(STORE,text); } catch (e) {}
+  res = Motor.analizar(text);
+  hlb = null; stepping = false;
+  cur = res.tab ? res.tab.steps.length - 1 : 0;
+  render(true);
+  if (scroll && window.innerWidth <= 900) $('right').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function render(refit){
+  renderErrors(); renderAtoms(); renderRules();
+  if (res.tab){ layoutTree(); if (refit || !manual) fit(); }
+  drawTree(); renderSteps(); renderResult(); renderRef();
+}
+
+function renderErrors(){
+  const box = $('errs');
+  if (!res.errors.length){ box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = '<b>No pude interpretar ' + (res.errors.length === 1 ? 'una línea' : res.errors.length + ' líneas') + ':</b><ul>' +
+    res.errors.map(e => '<li>Línea ' + e.line + ', <q>' + esc(e.src) + '</q>: ' + esc(e.msg) + '</li>').join('') + '</ul>';
+}
+
+function renderAtoms(){
+  const tb = $('atoms').tBodies[0];
+  tb.innerHTML = res.atoms.length ? res.atoms.map((a,k) =>
+    '<tr><td class="lt">' + res.L[k] + '</td><td>' + esc(a.d) + '</td><td class="muted">' + [...a.used].map(r => 'R' + (r+1)).join(', ') + '</td></tr>').join('')
+    : '<tr><td colspan="3" class="muted">Aún no hay proposiciones.</td></tr>';
+}
+
+function hlSrc(r){
+  const segs = [];
+  for (const t of r.toks) if (t.op) segs.push({s:t.s,e:t.e,k:1,op:t.op});
+  for (const a of r.atoms) segs.push({s:a.s,e:a.e,k:0,l:res.L[a.id]});
+  segs.sort((x,y) => x.s - y.s);
+  let out = '', p = 0;
+  for (const g of segs){
+    out += esc(r.src.slice(p,g.s));
+    const txt = esc(r.src.slice(g.s,g.e));
+    out += g.k ? '<span class="kw" title="' + g.op + '">' + txt + '</span>' : '<span class="at">' + txt + '<sub class="fx">' + g.l + '</sub></span>';
+    p = g.e;
+  }
+  return out + esc(r.src.slice(p));
+}
+
+function renderRules(){
+  $('rules').innerHTML = res.rules.length ? res.rules.map((r,k) =>
+    '<li><p class="src">' + hlSrc(r) + '</p><p class="fx fm"><b>R' + (k+1) + ':</b>' + esc(fs(r.f)) + '</p></li>').join('')
+    : '<li class="muted" style="display:block;border:0">Escribe al menos una regla o un hecho.</li>';
+}
+
+const GAP = 26, DY1 = 40, DY2 = 74, PAD = 26;
+function layoutTree(){
+  const N = res.tab.nodes;
+  for (const n of N){
+    n.fs = fs(n.f);
+    n.fw = tw(n.fs,17);
+    n.jt = n.just.premise != null ? 'R' + (n.just.premise + 1) : n.just.from + ' ' + n.just.sym;
+    n.side = Math.max(tw(String(n.num),12.5,LIT) + 12, 20 + tw(n.jt,12.5,LIT) + 8);
+    n.bw = n.fw + 2 * n.side;
+  }
+  const wid = n => {
+    if (!n.kids.length) return n.sw = Math.max(n.bw,150);
+    const s = n.kids.reduce((a,k) => a + wid(k),0) + GAP * (n.kids.length - 1);
+    return n.sw = Math.max(n.bw,s);
+  };
+  const place = (n,x,y) => {
+    n.x = x; n.y = y;
+    if (n.kids.length === 1) place(n.kids[0],x,y + DY1);
+    else if (n.kids.length){
+      const tot = n.kids.reduce((a,k) => a + k.sw,0) + GAP * (n.kids.length - 1);
+      let c = x - tot / 2;
+      for (const k of n.kids){ place(k,c + k.sw / 2,y + DY2); c += k.sw + GAP; }
+    }
+  };
+  wid(N[0]); place(N[0],0,0);
+  let mn = Infinity, mx = -Infinity, my = 0;
+  for (const n of N){ const h = n.kids.length ? n.bw / 2 : Math.max(n.bw / 2,75); mn = Math.min(mn,n.x - h); mx = Math.max(mx,n.x + h); my = Math.max(my,n.y); }
+  const ox = PAD - mn, oy = PAD + 10;
+  for (const n of N){ n.x += ox; n.y += oy; }
+  lay = {W:Math.ceil(mx - mn + 2 * PAD),H:Math.ceil(my + oy + 72)};
+}
+
+function applyZoom(){
+  const s = $('tree');
+  if (!lay) return;
+  s.setAttribute('viewBox','0 0 ' + lay.W + ' ' + lay.H);
+  s.setAttribute('width',Math.round(lay.W * z));
+  s.setAttribute('height',Math.round(lay.H * z));
+  $('zv').textContent = Math.round(z * 100) + '%';
+}
+function fit(){
+  if (!lay) return;
+  const w = $('tbox').clientWidth - 12;
+  z = Math.max(.3,Math.min(1.2,w / lay.W));
+  manual = false; applyZoom();
+}
+
+function drawTree(){
+  const s = $('tree'), em = $('tempty');
+  if (!res.tab){
+    s.innerHTML = ''; s.setAttribute('width',0); s.setAttribute('height',0);
+    em.hidden = false;
+    em.textContent = res.errors.length ? 'Corrige las líneas marcadas para construir el árbol.' : 'Escribe tu base de conocimiento y presiona «Construir árbol».';
+    return;
+  }
+  em.hidden = true;
+  const {nodes,steps} = res.tab, last = steps.length - 1, st = steps[cur], L = res.L;
+  const vis = n => n.step <= cur;
+  const path = new Set(); let pc = 'var(--pru)';
+  if (hlb != null){ const b = res.tab.branches[hlb - 1]; if (b){ b.path.forEach(n => path.add(n.id)); pc = b.closed ? 'var(--car)' : 'var(--pru)'; } }
+  let e = '', t = '';
+  for (const n of nodes){
+    if (!vis(n)) continue;
+    for (const k of n.kids){
+      if (!vis(k)) continue;
+      const on = path.has(n.id) && path.has(k.id), br = n.kids.length > 1;
+      e += '<line x1="' + n.x + '" y1="' + (n.y + (br ? 13 : 11)) + '" x2="' + k.x + '" y2="' + (k.y - (br ? 20 : 17)) + '" stroke="' + (on ? pc : 'var(--edge)') + '" stroke-width="' + (on ? 2.4 : 1.3) + '" stroke-linecap="round"/>';
+    }
+    const mark = stepping || cur < last, app = n.applied && n.applied <= cur, isNew = mark && cur > 0 && n.step === cur, isAct = mark && st.kind === 'apply' && st.node === n.id;
+    let g = '';
+    if (isAct) g += '<rect x="' + (n.x - n.fw / 2 - 7) + '" y="' + (n.y - 14) + '" width="' + (n.fw + 14) + '" height="27" rx="5" fill="var(--hi)"/>';
+    else if (isNew) g += '<rect x="' + (n.x - n.fw / 2 - 7) + '" y="' + (n.y - 14) + '" width="' + (n.fw + 14) + '" height="27" rx="5" fill="var(--pru)" fill-opacity=".14"/>';
+    g += '<text class="nn" x="' + (n.x - n.fw / 2 - 10) + '" y="' + (n.y + 5) + '" text-anchor="end">' + n.num + '</text>';
+    g += '<text class="nf' + (app ? ' used' : '') + '" x="' + n.x + '" y="' + (n.y + 6) + '" text-anchor="middle">' + esc(n.fs) + '</text>';
+    if (app) g += '<text class="ck" x="' + (n.x + n.fw / 2 + 6) + '" y="' + (n.y + 5) + '">✓</text>';
+    g += '<text class="nj" x="' + (n.x + n.fw / 2 + 22) + '" y="' + (n.y + 5) + '">' + esc(n.jt) + '</text>';
+    if (!n.kids.some(vis)){
+      if (n.closed && n.closed.step <= cur){
+        const a = L[n.closed.atom];
+        g += '<g class="lm" data-b="' + n.branch + '"><text class="xm" x="' + n.x + '" y="' + (n.y + 38) + '" text-anchor="middle">✕</text><text class="ml car" x="' + n.x + '" y="' + (n.y + 57) + '" text-anchor="middle">rama ' + n.branch + ': ' + a + ' y ¬' + a + '</text></g>';
+      } else if (cur === last && !n.closed){
+        g += '<g class="lm" data-b="' + n.branch + '"><text class="om" x="' + n.x + '" y="' + (n.y + 38) + '" text-anchor="middle">○</text><text class="ml pru" x="' + n.x + '" y="' + (n.y + 57) + '" text-anchor="middle">rama ' + n.branch + ': abierta</text></g>';
+      }
+    }
+    t += '<g' + (isNew ? ' class="nw"' : '') + '>' + g + '</g>';
+  }
+  s.innerHTML = e + t;
+  applyZoom();
+}
+
+function seqTxt(seq){ return seq.map(f => '<span class="fx">' + esc(fs(f)) + '</span>').join(' y '); }
+function renderSteps(){
+  const p = $('steptxt'), tab = res.tab;
+  ['s0','sp','pl','sn','se','zo','zi','zf'].forEach(id => { $(id).disabled = !tab; });
+  if (!tab){ p.innerHTML = ''; $('pos').textContent = ''; return; }
+  const last = tab.steps.length - 1, st = tab.steps[cur], N = tab.nodes, L = res.L;
+  $('pos').textContent = 'Paso ' + cur + ' de ' + last;
+  $('s0').disabled = $('sp').disabled = cur === 0;
+  $('sn').disabled = $('se').disabled = cur === last;
+  $('pl').disabled = last === 0;
+  let h = '';
+  if (st.kind === 'start'){
+    h = '<b>Paso 0.</b> Se parte suponiendo que todas las reglas son verdaderas: R1' + (res.rules.length > 1 ? ' a R' + res.rules.length : '') + ' se escriben como tronco del árbol.';
+  } else {
+    const n = N[st.node], r = st.rule;
+    h = '<b>Paso ' + cur + '.</b> Regla ' + r.sym + ' (' + r.name.toLowerCase() + ') sobre la fórmula ' + n.num + ': <span class="fx">' + esc(fs(n.f)) + '</span>. ';
+    const donde = st.nb > 1 ? 'en cada una de las ' + st.nb + ' ramas abiertas que pasan por ella' : 'en la rama abierta';
+    if (r.type === 'a') h += 'No ramifica: se escribe ' + seqTxt(r.out[0]) + ' ' + donde + '.';
+    else h += 'Ramifica ' + donde + ': a la izquierda ' + seqTxt(r.out[0]) + ', a la derecha ' + seqTxt(r.out[1]) + '.';
+  }
+  for (const id of st.closed){ const c = N[id].closed, a = L[c.atom]; h += ' Se cierra la rama ' + N[id].branch + ' porque tiene <span class="fx">' + a + '</span> y <span class="fx">¬' + a + '</span> ✕.'; }
+  if (cur === last){
+    const open = tab.branches.filter(b => !b.closed).length;
+    h += tab.aborted ? ' El árbol se detuvo por ser demasiado grande.' : ' Ya solo quedan letras o letras negadas: el árbol está terminado' + (open ? ' con ' + open + ' rama' + (open > 1 ? 's abiertas.' : ' abierta.') : ' y todas sus ramas están cerradas.');
+  }
+  p.innerHTML = h;
+}
+
+const VAL = v => v === true ? '<span class="V">V</span>' : v === false ? '<span class="F">F</span>' : '<span class="muted">–</span>';
+function frase(b){
+  const parts = [], free = [];
+  res.atoms.forEach((a,k) => { if (b.val[k] === true) parts.push(a.d); else if (b.val[k] === false) parts.push('no ' + a.d); else free.push(res.L[k]); });
+  let s = '';
+  if (parts.length){
+    const lastp = parts[parts.length - 1];
+    s = parts.length > 1 ? parts.slice(0,-1).join(', ') + (/^(i|hi)(?!e)/i.test(lastp) ? ' e ' : ' y ') + lastp : lastp;
+    s = s.charAt(0).toUpperCase() + s.slice(1) + '.';
+  }
+  if (free.length) s += ' ' + (free.length > 1 ? 'Los átomos ' + free.join(', ') + ' pueden' : 'El átomo ' + free[0] + ' puede') + ' ser V o F.';
+  return s;
+}
+
+function renderResult(){
+  const box = $('result');
+  if (!res.tab){ box.innerHTML = ''; return; }
+  const tab = res.tab, B = tab.branches, open = B.filter(b => !b.closed), nc = B.length - open.length, L = res.L;
+  let h = open.length
+    ? '<h2 class="ok">Las reglas se pueden cumplir todas a la vez</h2><p>La base de conocimiento es <b>consistente</b>. Cada rama abierta es una asignación de valores que hace verdaderas todas las reglas.</p>'
+    : '<h2 class="bad">La base de conocimiento es inconsistente</h2><p>Todas las ramas se cierran: no existe ninguna asignación de valores que haga verdaderas todas las reglas al mismo tiempo.</p>';
+  if (tab.aborted) h += '<p class="warn">El árbol pasó de 3000 nodos y se detuvo; el resultado puede estar incompleto.</p>';
+  h += '<div class="figs"><div class="fig1"><b>' + B.length + '</b><span>' + (B.length === 1 ? 'rama' : 'ramas') + '</span></div><div class="fig1 c"><b>' + nc + '</b><span>' + (nc === 1 ? 'cerrada' : 'cerradas') + '</span></div><div class="fig1 o"><b>' + open.length + '</b><span>' + (open.length === 1 ? 'abierta' : 'abiertas') + '</span></div></div>';
+  h += '<div class="scroll"><table class="bt"><thead><tr><th>Rama</th><th>Estado</th>' + L.map(l => '<th class="fx">' + l + '</th>').join('') + '</tr></thead><tbody>' +
+    B.map(b => {
+      const on = hlb === b.n ? ' class="on"' : '';
+      if (b.closed){ const a = L[b.closed.atom]; return '<tr data-b="' + b.n + '"' + on + '><td>' + b.n + '</td><td class="st-c">✕ cerrada (<span class="fx">' + a + '</span> y <span class="fx">¬' + a + '</span>)</td>' + L.map(() => '<td class="muted">·</td>').join('') + '</tr>'; }
+      return '<tr data-b="' + b.n + '"' + on + '><td>' + b.n + '</td><td class="st-o">○ abierta</td>' + L.map((_,k) => '<td>' + VAL(b.val[k]) + '</td>').join('') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+  if (open.length){
+    const seen = new Map();
+    h += '<h3>Condiciones en las que se cumplen todas las reglas</h3><ul class="models">' + open.map(b => {
+      const k = JSON.stringify(L.map((_,i) => b.val[i]));
+      const asg = L.map((l,i) => b.val[i] === undefined ? null : l + ' = ' + (b.val[i] ? 'V' : 'F')).filter(Boolean).join(', ');
+      if (seen.has(k)) return '<li><b>Rama ' + b.n + ':</b> la misma asignación que la rama ' + seen.get(k) + '.</li>';
+      seen.set(k,b.n);
+      return '<li><b>Rama ' + b.n + ':</b> <span class="fx">' + asg + '</span><br>' + esc(frase(b)) + '</li>';
+    }).join('') + '</ul>';
+  }
+  const tt = res.tt;
+  if (tt){
+    const ok = (tt.c > 0) === (open.length > 0);
+    h += '<p class="chk">Comprobación con tabla de verdad: ' + tt.c + ' de ' + tt.tot + ' combinaciones de valores hacen verdaderas todas las reglas; ' + (ok ? 'coincide con el árbol.' : '<span class="warn">no coincide con el árbol.</span>') + '</p>';
+  } else h += '<p class="chk">Hay más de 16 átomos, así que se omite la comprobación con tabla de verdad.</p>';
+  h += '<div class="row"><button class="btn" id="cp" type="button">Copiar resumen</button><span class="muted" id="cpm" style="font-size:14px"></span></div>';
+  box.innerHTML = h;
+}
+
+function renderRef(){
+  const used = {};
+  if (res && res.tab) for (const s of res.tab.steps) if (s.rule) used[s.rule.sym] = (used[s.rule.sym] || 0) + 1;
+  const card = r => {
+    const n = r.out.length, u = used[r.s] || 0;
+    const lines = n === 1 ? '<line x1="50" y1="2" x2="50" y2="20"/>' : '<line x1="50" y1="2" x2="25" y2="20"/><line x1="50" y1="2" x2="75" y2="20"/>';
+    return '<div class="rc' + (u ? ' used' : '') + '"><div class="top fx">' + r.top + '</div><svg viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true">' + lines + '</svg><div class="bot fx" style="--n:' + n + '">' + r.out.map(c => '<div>' + c.join('<br>') + '</div>').join('') + '</div><p class="nm">' + r.n + (u ? ' · <b>usada ' + u + (u === 1 ? ' vez' : ' veces') + '</b>' : '') + '</p></div>';
+  };
+  $('ra').innerHTML = RULES.slice(0,4).map(card).join('');
+  $('rb').innerHTML = RULES.slice(4).map(card).join('');
+}
+
+function resumen(){
+  const L = res.L, tab = res.tab, out = ['MOTOR DE INFERENCIA · ÁRBOL SEMÁNTICO','','Átomos:'];
+  res.atoms.forEach((a,k) => out.push('  ' + L[k] + ' = ' + a.d));
+  out.push('','Reglas:');
+  res.rules.forEach((r,k) => out.push('  R' + (k+1) + ': ' + r.src + '   ⟹   ' + fs(r.f)));
+  const open = tab.branches.filter(b => !b.closed);
+  out.push('','Resultado: base de conocimiento ' + (open.length ? 'CONSISTENTE' : 'INCONSISTENTE') + ' (' + tab.branches.length + ' ramas: ' + (tab.branches.length - open.length) + ' cerradas, ' + open.length + ' abiertas)');
+  tab.branches.forEach(b => {
+    if (b.closed){ const a = L[b.closed.atom]; out.push('  Rama ' + b.n + ': ✕ cerrada (' + a + ' y ¬' + a + ')'); }
+    else out.push('  Rama ' + b.n + ': abierta → ' + L.map((l,i) => l + ' = ' + (b.val[i] === undefined ? 'V o F' : b.val[i] ? 'V' : 'F')).join(', '));
+  });
+  return out.join('\n');
+}
+
+function go(k){
+  if (!res || !res.tab) return;
+  stepping = true;
+  cur = Math.max(0,Math.min(res.tab.steps.length - 1,k));
+  drawTree(); renderSteps();
+}
+function stop(){ if (timer){ clearInterval(timer); timer = null; } $('pl').textContent = 'Reproducir'; }
+function play(){
+  if (timer){ stop(); return; }
+  const last = res.tab.steps.length - 1;
+  if (cur >= last) go(0);
+  $('pl').textContent = 'Pausar';
+  timer = setInterval(() => { if (cur >= res.tab.steps.length - 1){ stop(); return; } go(cur + 1); }, 1200);
+}
+function setHl(b){ hlb = b; drawTree(); document.querySelectorAll('.bt tbody tr').forEach(tr => tr.classList.toggle('on',+tr.dataset.b === hlb)); }
+
+$('ej').innerHTML = EJ.map((e,k) => '<button class="chip" type="button" data-k="' + k + '">' + esc(e[0]) + '</button>').join('');
+$('ej').addEventListener('click',ev => { const b = ev.target.closest('[data-k]'); if (!b) return; $('kb').value = EJ[+b.dataset.k][1]; run(true); });
+$('go').addEventListener('click',() => run(true));
+$('clr').addEventListener('click',() => { $('kb').value = ''; $('kb').focus(); run(false); });
+$('kb').addEventListener('keydown',ev => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)){ ev.preventDefault(); run(true); } });
+$('s0').addEventListener('click',() => { stop(); go(0); });
+$('sp').addEventListener('click',() => { stop(); go(cur - 1); });
+$('sn').addEventListener('click',() => { stop(); go(cur + 1); });
+$('se').addEventListener('click',() => { stop(); go(Infinity); });
+$('pl').addEventListener('click',play);
+$('zi').addEventListener('click',() => { z = Math.min(3,z * 1.2); manual = true; applyZoom(); });
+$('zo').addEventListener('click',() => { z = Math.max(.2,z / 1.2); manual = true; applyZoom(); });
+$('zf').addEventListener('click',fit);
+$('tbox').addEventListener('keydown',ev => {
+  if (ev.key === 'ArrowRight'){ ev.preventDefault(); stop(); go(cur + 1); }
+  else if (ev.key === 'ArrowLeft'){ ev.preventDefault(); stop(); go(cur - 1); }
+});
+$('tree').addEventListener('click',ev => { const g = ev.target.closest('.lm'); if (g){ const b = +g.dataset.b; setHl(hlb === b ? null : b); } });
+$('result').addEventListener('click',ev => {
+  if (ev.target.id === 'cp'){
+    const m = $('cpm');
+    try { navigator.clipboard.writeText(resumen()).then(() => { m.textContent = 'Copiado.'; },() => { m.textContent = 'Tu navegador no permitió copiar.'; }); }
+    catch (e){ m.textContent = 'Tu navegador no permitió copiar.'; }
+    return;
+  }
+  const tr = ev.target.closest('tr[data-b]'); if (tr){ const b = +tr.dataset.b; setHl(hlb === b ? null : b); }
+});
+$('result').addEventListener('mouseover',ev => { const tr = ev.target.closest('tr[data-b]'); if (tr && hlb !== +tr.dataset.b){ hlb = +tr.dataset.b; drawTree(); } });
+$('result').addEventListener('mouseleave',() => { const on = document.querySelector('.bt tr.on'); hlb = on ? +on.dataset.b : null; drawTree(); });
+
+const treeObs = new ResizeObserver(() => { if (res && res.tab && !manual) fit(); });
+treeObs.observe($('tbox'));
+
+let saved = null;
+try { saved = localStorage.getItem(STORE); } catch (e) {}
+$('kb').value = saved && saved.trim() ? saved : EJ[0][1];
+run(false);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (res && res.tab){ layoutTree(); if (!manual) fit(); drawTree(); } });
+}
+</script>
+</body>
+</html>
